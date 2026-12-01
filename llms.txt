@@ -64,6 +64,10 @@ Do not regenerate payment authorizations after uncertain delivery. Recover the o
 
 Unmodified generic x402 compatibility is not claimed. Extended-mode live settlement remains uncertified.
 
+## Product-specific quotation recipients
+
+On 2 December 2026, public catalogue admission was verified for all eight quotation-based products and a valid unsigned HTTP 402 offer was verified for Matrix Web Intelligence. Availability is dynamic. New Ad Tracking Guard and MCP Security Audit quotations use a customer-funded refund-capable recipient; other quotation products and Web Intelligence retain their existing payment recipient. A customer-funded obligation temporarily holds new quotation-based payment admissions across the shared reserve. Validate the authenticated, immutable offer against the product, amount, network, asset, resource and approved recipient before signing; preserve existing offers and never redirect an already signed authorization. Older quotation buyer packages may pin the previous recipient; do not bypass those checks or use an incompatible client. A compatible updated SDK is not yet certified. Independent live paid execution and live refunds under the new customer-funded architecture are not yet verified.
+
 ## Provider
 
 https://matrixdigitalltd.com/
