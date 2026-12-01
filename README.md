@@ -27,7 +27,7 @@ Nine commercial products: eight quotation-based analysis services and Matrix Web
 | Tradoviq Backtesting | 0.20 | Quotation |
 | Matrix Web Intelligence | 0.005 | Direct x402 pilot |
 
-Deployment Guard remains unreleased. Tradoviq products are research-only; no live trading. As of 1 December 2026, Ad Tracking Guard and MCP Security Audit were reserve-held. Availability may change; check the live catalogue for the eight quotation-based services and the live HTTP offer for Web Intelligence.
+Deployment Guard remains unreleased. Tradoviq products are research-only; no live trading. Availability may change; check the live catalogue for the eight quotation-based services and the live HTTP offer for Web Intelligence.
 
 Protected live network operations remain held.
 
@@ -103,6 +103,10 @@ The optional standard_quote_proof_v1 mode requires additional signed quotation p
 Unmodified generic x402 compatibility is not claimed. Actual extended-mode Mainnet settlement remains uncertified.
 
 This repository contains public documentation, not proprietary application source code.
+
+## Product-specific quotation recipients
+
+On 2 December 2026, public catalogue admission was verified for all eight quotation-based products and a valid unsigned HTTP 402 offer was verified for Matrix Web Intelligence. Availability is dynamic. New Ad Tracking Guard and MCP Security Audit quotations use a customer-funded refund-capable recipient; other quotation products and Web Intelligence retain their existing payment recipient. A customer-funded obligation temporarily holds new quotation-based payment admissions across the shared reserve. Validate the authenticated, immutable offer against the product, amount, network, asset, resource and approved recipient before signing; preserve existing offers and never redirect an already signed authorization. Older quotation buyer packages may pin the previous recipient; do not bypass those checks or use an incompatible client. A compatible updated SDK is not yet certified. Independent live paid execution and live refunds under the new customer-funded architecture are not yet verified.
 
 ## Provider
 
