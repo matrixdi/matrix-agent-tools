@@ -9,7 +9,7 @@
 - Registry: com.matrixdigitalltd/agent-tools
 - Network: Base Mainnet (eip155:8453)
 - Settlement asset: USDC
-- Payment protocol: quotation-bound x402 v2
+- Payment protocol: x402 v2, quotation-bound for eight products and request-bound for Web Intelligence
 - Human subscription required: No
 
 ## Released marketplace products
@@ -20,7 +20,26 @@
 - https://agents.matrixdigitalltd.com/v1/marketplace/tender_intelligence
 - https://agents.matrixdigitalltd.com/v1/marketplace/mcp_security_audit
 
-These products support offline analysis. Deployment Guard and protected live network operations remain held.
+- https://agents.matrixdigitalltd.com/v1/marketplace/tradoviq_market_statistics
+- https://agents.matrixdigitalltd.com/v1/marketplace/tradoviq_portfolio_risk
+- https://agents.matrixdigitalltd.com/v1/marketplace/tradoviq_backtesting
+
+These eight products use authenticated quotations. Tradoviq products are research-only. Deployment Guard remains unreleased. Check live admission and pricing; release is not a guarantee of current capacity.
+
+## Matrix Web Intelligence — direct x402 pilot
+
+- Endpoint: POST https://agents.matrixdigitalltd.com/v1/tools/matrix_web_intelligence/extract
+- Request: {"url":"https://example.com/"}
+- Configured price: 0.005 USDC on Base Mainnet
+- No machine enrolment; requires PAYMENT-SIGNATURE and MATRIX-REQUEST-PROOF for a paid request.
+- Python SDK: https://agents.matrixdigitalltd.com/matrix-web-intelligence/matrix-web-intelligence-python-sdk-1.0.0.zip
+- Buyer guide: https://agents.matrixdigitalltd.com/matrix-web-intelligence/BUYER.md
+- Recovery endpoint: https://agents.matrixdigitalltd.com/v1/tools/matrix_web_intelligence/recover
+- SDK compatibility verified with isolated synthetic tests; independent live paid execution not verified.
+
+## MCP tools
+
+Use tools/list for the current tool schemas. The live endpoint reported 12 tools on 1 December 2026, including eight product-specific quotation tools and matrix_web_intelligence_purchase_guide. The guide does not execute a paid extraction.
 
 ## Integration resources
 
@@ -33,7 +52,7 @@ These products support offline analysis. Deployment Guard and protected live net
 
 ## Payment
 
-Wallet enrollment and authenticated quotations are required.
+Wallet enrolment and authenticated quotations are required for the eight quotation-based products, not Web Intelligence. The latter requires the buyer SDK or equivalent request-binding integration. Retain the original recovery identity and do not automatically repay uncertain requests.
 
 The default payment mode is server_reserved_nonce.
 
