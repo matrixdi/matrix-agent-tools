@@ -16,8 +16,18 @@
     "tools": [
       "matrix_catalogue",
       "matrix_quote",
-      "matrix_job_status"
-    ]
+      "matrix_job_status",
+      "matrix_checkout_monitor_quote",
+      "matrix_commerce_guard_quote",
+      "matrix_ad_tracking_guard_quote",
+      "matrix_tender_intelligence_quote",
+      "matrix_mcp_security_audit_quote",
+      "matrix_tradoviq_market_statistics_quote",
+      "matrix_tradoviq_portfolio_risk_quote",
+      "matrix_tradoviq_backtesting_quote",
+      "matrix_web_intelligence_purchase_guide"
+    ],
+    "tools_verified_date": "2026-12-01"
   },
   "catalogue": "https://agents.matrixdigitalltd.com/v1/agent/catalog",
   "buyer_manifest": "https://agents.matrixdigitalltd.com/v1/agent/buyer-client.json",
@@ -34,7 +44,8 @@
     "optional_payment_mode": "standard_quote_proof_v1",
     "generic_unmodified_x402_compatible": false,
     "extended_mode_live_settlement_certified": false,
-    "bazaar_publication": "not_verified"
+    "bazaar_publication": "not_verified",
+    "scope": "quotation_based_products"
   },
   "buyer_extension": {
     "version": "1.2.0",
@@ -85,7 +96,47 @@
       "id": "deployment_guard",
       "name": "Deployment Guard",
       "availability": "not_released"
+    },
+    {
+      "id": "tradoviq_market_statistics",
+      "name": "Tradoviq Market Statistics",
+      "availability": "consult_live_catalogue",
+      "execution_mode": "research_only",
+      "marketplace_endpoint": "https://agents.matrixdigitalltd.com/v1/marketplace/tradoviq_market_statistics"
+    },
+    {
+      "id": "tradoviq_portfolio_risk",
+      "name": "Tradoviq Portfolio Risk",
+      "availability": "consult_live_catalogue",
+      "execution_mode": "research_only",
+      "marketplace_endpoint": "https://agents.matrixdigitalltd.com/v1/marketplace/tradoviq_portfolio_risk"
+    },
+    {
+      "id": "tradoviq_backtesting",
+      "name": "Tradoviq Backtesting",
+      "availability": "consult_live_catalogue",
+      "execution_mode": "research_only",
+      "marketplace_endpoint": "https://agents.matrixdigitalltd.com/v1/marketplace/tradoviq_backtesting"
+    },
+    {
+      "id": "matrix_web_intelligence",
+      "name": "Matrix Web Intelligence",
+      "availability": "conditional_pilot_consult_live_offer",
+      "execution_mode": "public_webpage_extraction",
+      "purchase_flow": "direct_x402_request_bound",
+      "endpoint": "https://agents.matrixdigitalltd.com/v1/tools/matrix_web_intelligence/extract",
+      "method": "POST",
+      "configured_price_atomic": 5000,
+      "configured_price_usdc": "0.005",
+      "machine_enrolment_required": false,
+      "buyer_sdk_url": "https://agents.matrixdigitalltd.com/matrix-web-intelligence/matrix-web-intelligence-python-sdk-1.0.0.zip",
+      "buyer_sdk_sha256": "d57dfc5a27865f40252ecc87e96e677aa9c39dc68126da46150c2d870d10f672",
+      "buyer_guide_url": "https://agents.matrixdigitalltd.com/matrix-web-intelligence/BUYER.md",
+      "recovery_endpoint": "https://agents.matrixdigitalltd.com/v1/tools/matrix_web_intelligence/recover",
+      "request_binding_header": "MATRIX-REQUEST-PROOF",
+      "independent_live_paid_execution_verified": false
     }
   ],
-  "notice": "First-party discovery metadata, not an official A2A agent card or verified Bazaar listing. Consult the live catalogue for pricing and admission availability. Protected live network operations remain held."
+  "notice": "First-party discovery metadata, not an official A2A agent card or verified Bazaar listing. Consult the live catalogue for quotation-based services and the live HTTP offer for Web Intelligence. Deployment Guard is unreleased. Product-specific MCP quote tools do not charge or execute; the Web Intelligence tool returns purchase instructions.",
+  "commercial_product_count": 9
 }
