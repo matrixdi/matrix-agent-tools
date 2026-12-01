@@ -152,5 +152,20 @@
     "availability_dynamic": true,
     "independent_customer_funded_paid_execution_verified": false,
     "customer_funded_live_refund_verified": false
+  },
+  "recipient_aware_buyer": {
+    "version": "1.3.0",
+    "package_url": "https://agents.matrixdigitalltd.com/clients/matrix-agent-tools/1.3.0/matrix-agent-tools-buyer-1.3.0.zip",
+    "package_sha256": "79f9908fa97cc0cf8ddfbe136056cfce8822c65ee685f09d3fc9ae8ca777d728",
+    "manifest_url": "https://agents.matrixdigitalltd.com/clients/matrix-agent-tools/1.3.0/buyer-client.json",
+    "documentation_url": "https://agents.matrixdigitalltd.com/clients/matrix-agent-tools/1.3.0/RECIPIENT-AWARE.md",
+    "payment_mode": "standard_quote_proof_v1",
+    "customer_funded_products": [
+      "ad_tracking_guard",
+      "mcp_security_audit"
+    ],
+    "synthetic_recipient_policy_and_proof_fixtures_passed": true,
+    "live_settlement_verified": false,
+    "legacy_signers_customer_funded_qualified": false
   }
 }
