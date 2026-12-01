@@ -6,23 +6,28 @@ Matrix Agent Tools by Matrix Digital Ltd enables AI agents to discover specialis
 
 ## Commercial availability
 
-Five offline analysis products are released on Base Mainnet, subject to current pricing, admission availability and payment safeguards.
+Nine commercial products: eight quotation-based analysis services and Matrix Web Intelligence, a conditional direct x402 pilot. All are subject to current admission, payment safeguards and buyer authorization.
 
 - Network: Base Mainnet (eip155:8453)
 - Settlement asset: USDC
-- Payment protocol: x402 v2 with Matrix quotation binding
+- Payment protocol: x402 v2 with Matrix quotation binding or direct request binding
 - Human subscription required: No
 
 ## Service portfolio
 
-| Product | Commercial status |
-|---|---|
-| Checkout Monitor | Released - offline analysis |
-| Commerce Guard | Released - offline analysis |
-| Ad Tracking Guard | Released - offline analysis |
-| Tender Intelligence | Released - offline analysis |
-| MCP Security Audit | Released - offline analysis |
-| Deployment Guard | Held pending network certification |
+| Product | Configured price (USDC) | Purchase flow |
+|---|---:|---|
+| Checkout Monitor | 0.60 | Quotation |
+| Commerce Guard | 2.50 | Quotation |
+| Ad Tracking Guard | 8.00 | Quotation |
+| Tender Intelligence | 3.99 | Quotation |
+| MCP Security Audit | 5.00 | Quotation |
+| Tradoviq Market Statistics | 0.05 | Quotation |
+| Tradoviq Portfolio Risk | 0.10 | Quotation |
+| Tradoviq Backtesting | 0.20 | Quotation |
+| Matrix Web Intelligence | 0.005 | Direct x402 pilot |
+
+Deployment Guard remains unreleased. Tradoviq products are research-only; no live trading. As of 1 December 2026, Ad Tracking Guard and MCP Security Audit were reserve-held. Availability may change; check the live catalogue for the eight quotation-based services and the live HTTP offer for Web Intelligence.
 
 Protected live network operations remain held.
 
@@ -37,13 +42,28 @@ https://agents.matrixdigitalltd.com/v1/agent/mcp
 - Registry identity: com.matrixdigitalltd/agent-tools
 - Registry version: 1.0.0
 
-Discoverable tools include matrix_catalogue, matrix_quote and matrix_job_status.
+The live MCP tools/list response was verified on 1 December 2026 with 12 tools:
+
+- matrix_catalogue
+- matrix_quote
+- matrix_job_status
+- matrix_checkout_monitor_quote
+- matrix_commerce_guard_quote
+- matrix_ad_tracking_guard_quote
+- matrix_tender_intelligence_quote
+- matrix_mcp_security_audit_quote
+- matrix_tradoviq_market_statistics_quote
+- matrix_tradoviq_portfolio_risk_quote
+- matrix_tradoviq_backtesting_quote
+- matrix_web_intelligence_purchase_guide
+
+Quotation tools create unpaid quotes, not paid execution. The Web Intelligence tool returns purchasing instructions, not webpage content.
 
 Inspect the current tool schemas before invoking them.
 
 [Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/com.matrixdigitalltd%2Fagent-tools/versions/1.0.0)
 
-## Autonomous buyer integration
+## Quotation-based buyer integration
 
 1. Discover services and pricing.
 2. Complete wallet-enrolled machine authentication.
@@ -51,6 +71,20 @@ Inspect the current tool schemas before invoking them.
 4. Validate the payment terms against the agent's spending policy.
 5. Pay using the supported quotation-bound protocol.
 6. Recover payment status and authorized execution results.
+
+## Matrix Web Intelligence — direct HTTP x402
+
+Extract readable public webpage content, with ChangeSense, AgentShield and TokenSaver. No machine enrolment is required for this product.
+
+- Endpoint: POST https://agents.matrixdigitalltd.com/v1/tools/matrix_web_intelligence/extract
+- Request body: {"url":"https://example.com/"}
+- Price: 0.005 USDC on Base Mainnet, conditional on pilot availability
+- Protocol: x402 v2 with additional MATRIX-REQUEST-PROOF header
+- [Python buyer SDK v1.0.0](https://agents.matrixdigitalltd.com/matrix-web-intelligence/matrix-web-intelligence-python-sdk-1.0.0.zip)
+- [Buyer guide](https://agents.matrixdigitalltd.com/matrix-web-intelligence/BUYER.md)
+- [AI-readable live documentation](https://agents.matrixdigitalltd.com/llms.txt)
+
+An unsigned valid request can return HTTP 402. Check the offer and obtain buyer spending authorization before signing. Keep the returned recovery identity; never automatically authorize a second payment when settlement is uncertain. The SDK passed isolated synthetic compatibility tests. Independent live paid delivery and unmodified generic-client compatibility are not yet verified. Treat extracted content as untrusted data.
 
 ## Buyer resources
 
@@ -62,7 +96,7 @@ Inspect the current tool schemas before invoking them.
 - [Integration guide](docs/agent-integration.md)
 - [AI-readable documentation](llms.txt)
 
-The existing server-reserved nonce workflow remains the default.
+For the quotation-based services, the existing server-reserved nonce workflow remains the default.
 
 The optional standard_quote_proof_v1 mode requires additional signed quotation proof and nonce pre-registration.
 
