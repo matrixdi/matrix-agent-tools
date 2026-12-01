@@ -45,7 +45,12 @@
     "generic_unmodified_x402_compatible": false,
     "extended_mode_live_settlement_certified": false,
     "bazaar_publication": "not_verified",
-    "scope": "quotation_based_products"
+    "scope": "quotation_based_products",
+    "customer_funded_products": [
+      "ad_tracking_guard",
+      "mcp_security_audit"
+    ],
+    "customer_funded_shared_reserve_exclusive": true
   },
   "buyer_extension": {
     "version": "1.2.0",
@@ -54,7 +59,8 @@
     "package_sha256": "7b7648fc478e22ebf561bda01ff5280165febce72737a6580851c9e39616937e",
     "documentation_url": "https://agents.matrixdigitalltd.com/clients/matrix-agent-tools/1.2.0/QUOTE-PROOF.md",
     "nonce_preregistration_required": true,
-    "additional_wallet_proof_required": true
+    "additional_wallet_proof_required": true,
+    "product_specific_recipient_compatibility_certified": false
   },
   "products": [
     {
@@ -138,5 +144,13 @@
     }
   ],
   "notice": "First-party discovery metadata, not an official A2A agent card or verified Bazaar listing. Consult the live catalogue for quotation-based services and the live HTTP offer for Web Intelligence. Deployment Guard is unreleased. Product-specific MCP quote tools do not charge or execute; the Web Intelligence tool returns purchase instructions.",
-  "commercial_product_count": 9
+  "commercial_product_count": 9,
+  "availability_verification": {
+    "date": "2026-12-02",
+    "quotation_catalogue_routes_available": 8,
+    "web_intelligence_unsigned_http_402_verified": true,
+    "availability_dynamic": true,
+    "independent_customer_funded_paid_execution_verified": false,
+    "customer_funded_live_refund_verified": false
+  }
 }
