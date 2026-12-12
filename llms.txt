@@ -43,6 +43,8 @@ Unsigned discovery for all four routes and an optional Base wallet adapter for a
 
 Discover tools via https://agents.matrixdigitalltd.com/v1/agent/mcp using Streamable HTTP. The public catalogue and preview are informational. Use the buyer manifest to enrol and authenticate the machine over HTTP before a quote. Each product-specific quote takes payload and idempotency_key. For matrix_quote also supply the exact catalogue analysis route. Direct purchase URLs cannot be used as quote routes. Web Intelligence Secure is a separate workflow with request binding. Prefer Web Standard for native clients.
 
+After an authenticated quote, persist it with its original inputs and idempotency key. Before its expiry, the same enrolled machine can request unsigned payment terms by POSTing {} to /v1/agent/jobs/{quote_id}/payment. Use the validated provider URL and Authorization header only, without PAYMENT-SIGNATURE. Check the 402 header and body against the quote, exact approved amount and independently approved recipient. Use a compatible quote-aware buyer for any further signing. If payment may have been attempted, GET /v1/agent/jobs/{quote_id}/status with the same credential. Do not create a replacement charge. See https://github.com/matrixdi/matrix-agent-tools/blob/main/docs/agent-integration.md#after-an-enrolled-quote
+
 - Live catalogue https://agents.matrixdigitalltd.com/v1/agent/catalog
 - Buyer manifest https://agents.matrixdigitalltd.com/v1/agent/buyer-client.json
 - Machine discovery https://raw.githubusercontent.com/matrixdi/matrix-agent-tools/main/agent-discovery.json
