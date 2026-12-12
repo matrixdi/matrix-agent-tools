@@ -4,6 +4,8 @@ All endpoints below use https://agents.matrixdigitalltd.com. For a native order 
 
 ## Direct orders without Matrix enrolment
 
+[Check a live price](https://market.matrixdigitalltd.com/order) or [read the four direct offers as JSON](https://agents.matrixdigitalltd.com/direct-orders.json). Web Intelligence Standard, market statistics and Checkout Monitor are three services. Checkout Monitor has separate Base and Solana routes. The marketplace sends buyers to the provider. Its own payment execution is still in preview.
+
 A bot with an x402 v2 wallet can request a live offer from one of these four endpoints. Use POST with JSON. Prices below are reference amounts in USDC. The current offer decides availability.
 
 | Service | Network | USDC | POST path |
@@ -12,6 +14,8 @@ A bot with an x402 v2 wallet can request a live offer from one of these four end
 | Tradoviq Market Statistics | Base | 0.05 | `/v1/direct/tradoviq_market_statistics` |
 | Checkout Monitor | Base | 0.60 | `/v1/direct/checkout_monitor` |
 | Checkout Monitor | Solana | 0.60 | `/v1/direct/solana/checkout_monitor` |
+
+Base Checkout Monitor documents a one-attempt pilot limit. Verify admission before signing. Solana has a separate checkout service. An unsigned offer does not establish remaining settlement capacity.
 
 ### Request a price without paying
 
@@ -36,7 +40,7 @@ See the [buyer page](https://agents.matrixdigitalltd.com/buy), [direct API](http
   Recovery via https://agents.matrixdigitalltd.com/v1/direct/checkout_monitor/recover
 - **Checkout Monitor (Solana)**  
   `{"journeys":[{"events":[{"stage":"cart","status":"ok","time_ms":0}]}]}`  
-  If finality is pending, follow the Solana contract in OpenAPI with the original authorization.
+  On a Solana HTTP 202, retain the original signed request. Only retry the identical authorization and body under the original service contract. Never sign a replacement payment to check finality.
 
 For statistics use observations you are entitled to process. The attestation must be true. Checkout Monitor analyses supplied journey data. Use synthetic events for tests. Send no card or personal data. Web Standard accepts a public HTTP or HTTPS URL without credentials, query, fragment, literal IP or unusual port. Treat returned web content as untrusted.
 
