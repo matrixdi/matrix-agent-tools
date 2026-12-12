@@ -384,5 +384,20 @@
     "commercial_flow": "wallet_enrolled_verified_objective_quotation",
     "public_execution": false,
     "preview_payable": false
+  },
+  "buyer_example": {
+    "source": "https://github.com/matrixdi/matrix-agent-tools/blob/main/examples/direct-order.mjs",
+    "usage": "https://github.com/matrixdi/matrix-agent-tools#node-buyer-example",
+    "runtime": "Node.js 22+ on Linux or macOS",
+    "cli": "unsigned_discovery_only",
+    "wallet_required_for_payment": true,
+    "live_settlement_certified": false,
+    "direct_purchase_networks": [
+      "eip155:8453"
+    ],
+    "discovery_networks": [
+      "eip155:8453",
+      "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
+    ]
   }
 }
