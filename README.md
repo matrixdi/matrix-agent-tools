@@ -25,6 +25,26 @@ Expect HTTP 402 with a PAYMENT-REQUIRED header. Validate its x402 version, resou
 
 See the [buyer page](https://agents.matrixdigitalltd.com/buy), [direct API](https://agents.matrixdigitalltd.com/openapi.json) and [commercial API](https://agents.matrixdigitalltd.com/openapi-full.json). The version of the quoted-product client does not apply to these direct offers.
 
+## Node buyer example
+
+The [reference client](examples/direct-order.mjs) uses Node.js 22 or later on Linux or macOS. Review and pin the source before running it. The command line only requests unsigned offers and has no wallet access.
+
+```sh
+node examples/direct-order.mjs web
+node examples/direct-order.mjs stats
+node examples/direct-order.mjs checkout
+node examples/direct-order.mjs solana
+```
+
+Import the module into a buyer process to access its other functions. The buyer owns its wallet, spending policy, order IDs and storage. These are integration examples tested with simulated payments. Live settlement and recovery still need verification for each route.
+
+- `discover(service, input)` checks a live x402 offer and returns the request digest. The service keys are shown above.
+- `enrolledQuote({product, payload, idempotencyKey, bearer, transport})` requests an unpaid quote for an already enrolled machine. Use `mcp` or `http`. This client calls the named tool for the selected product directly, so a bot can avoid loading all tool schemas into its model context. Do not paste a credential into the CLI or into a prompt.
+- `purchase({id, service, input, client, approve, directory})` **can spend real Base USDC**. Only call it after authorizing the wallet and configuring an independent spending policy. Supply a local x402 v2 client with a signing-only `createPaymentPayload` method for Base USDC and a single externally owned buyer account. Never use an HTTP wrapper that sends or retries payments. The separate `approve` callback must return true only for an authorized order, exact approved input, amount, recipient, asset, chain, resource, timeout and remaining budget. The example accepts only the pinned native Base offers. For Solana, use a Solana-compatible buyer and the documented endpoint.
+- `recover({id, signMessage, directory})` uses the original payer’s EIP-191 signer for a free recovery request. Check the exact recovery message and payer before signing. It never creates a payment.
+
+Keep a private, durable journal on one host. Reuse the same stable ID and directory for each intended order across process restarts. Do not delete journal files, switch storage, or substitute a fresh ID when an outcome is unresolved. On a crash, check the original request, any outstanding signing prompt, authorization and settlement before proceeding. A received result alone does not prove on-chain finality. Verify the receipt and chain independently. The example stores recovery metadata only. Keep the original input and secure wallet history separately. Multi-host buyers need their own shared deduplication and spending controls.
+
 ## Enrolled quote services and the secure Web variant
 
 Eight products also support authenticated quotations on Base. For Web Intelligence, choose Standard above unless the buyer needs the separate Secure request-binding workflow. Wallet authorisation and live admission are required for a charge.
