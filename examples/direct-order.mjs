@@ -60,6 +60,9 @@ async function post(url,body,payment){
  const headers={'Content-Type':'application/json','Accept':'application/json'};
  if(payment)headers['PAYMENT-SIGNATURE']=payment;
  const r=await fetch(url,{method:'POST',headers,body,redirect:'error',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(25000)});
+ return readResponse(r);
+}
+async function readResponse(r){
  const chunks=[];let total=0;
  if(r.body)for await(const chunk of r.body){total+=chunk.byteLength;check(total<=2097152,'Response too large');chunks.push(chunk)}
  let data=null;
@@ -188,11 +191,15 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
 // Separate, unpaid quotation for a previously enrolled machine. Supply exactly
 // one transport. The bearer is an HTTP header, never a JSON tool argument.
 const products=new Set(['checkout_monitor','commerce_guard','ad_tracking_guard','tender_intelligence','mcp_security_audit','tradoviq_market_statistics','tradoviq_portfolio_risk','tradoviq_backtesting']);
+function machineHeaders(bearer){
+ check(typeof bearer==='string'&&/^mat_agent_live_[A-Za-z0-9_-]+$/.test(bearer),'Provide the enrolled machine credential');
+ return {Authorization:'Bearer '+bearer,Accept:'application/json'};
+}
 export async function enrolledQuote({product,payload,idempotencyKey,bearer,transport='mcp'}){
  check(products.has(product)&&['mcp','http'].includes(transport),'Unsupported product or transport');
  check(payload&&Object.getPrototypeOf(payload)===Object.prototype&&Object.keys(payload).length,'Quotation needs a product payload');
  check(typeof idempotencyKey==='string'&&idempotencyKey.trim().length>0,'Persist a unique key before requesting a quote');
- check(typeof bearer==='string'&&/^mat_agent_live_[A-Za-z0-9_-]+$/.test(bearer),'Provide the enrolled machine credential');
+ const machine=machineHeaders(bearer);
  const route='/v1/tools/'+product+'/analyze';
  const catalog=await fetch(HOST+'/v1/agent/catalog',{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(12000)});
  check(catalog.status===200,'Catalogue unavailable');
@@ -200,7 +207,7 @@ export async function enrolledQuote({product,payload,idempotencyKey,bearer,trans
  const p=c.products?.find(v=>v.id===product);
  check(p?.route_availability?.[route]==='wallet_enrolled_mainnet'&&c.route_financial_capacity?.[route]>0&&c.mainnet_payments_enabled===true,'Quotation temporarily unavailable or route held');
  const args={payload,idempotency_key:idempotencyKey};
- const auth={Authorization:'Bearer '+bearer,'Content-Type':'application/json',Accept:'application/json, text/event-stream'};
+ const auth={...machine,'Content-Type':'application/json',Accept:'application/json, text/event-stream'};
  const send=async(path,body,headers)=>fetch(HOST+path,{method:'POST',headers,body:canonical(body),credentials:'omit',redirect:'error',signal:AbortSignal.timeout(20000)});
  if(transport==='http'){
   const r=await send('/v1/agent/quotes',{...args,route},auth);
@@ -233,4 +240,79 @@ export async function enrolledQuote({product,payload,idempotencyKey,bearer,trans
  const reply=res2.structuredContent??JSON.parse(res2.content?.find(v=>v.type==='text')?.text);
  check(reply&&typeof reply==='object'&&!reply.error,'Quote rejected');
  return reply;
+}
+
+// Quote follow-up is separate from direct purchase. Both functions below use
+// the original machine account and cannot accept a payment signature or key.
+function quoteIdentity(quote,product){
+ check(products.has(product)&&quote?.product===product,'Quote product differs from the requested service');
+ const id=quote.quote_id;
+ check(typeof id==='string'&&/^[a-f0-9]{32}$/.test(id),'Invalid quote ID');
+ const job=HOST+'/v1/agent/jobs/'+id;
+ const payment=job+'/payment',status=job+'/status';
+ check(quote.payment_url===payment&&quote.status_url===status,'Quote links do not match the original provider and quote ID');
+ return {id,payment,status};
+}
+async function readJob(url,bearer,requestTerms){
+ const headers=machineHeaders(bearer);
+ const options={method:requestTerms?'POST':'GET',headers,credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)};
+ if(requestTerms){headers['Content-Type']='application/json';options.body='{}'}
+ let r;
+ try{r=await readResponse(await fetch(url,options))}
+ catch{throw new Error('Could not read the original job. Keep its quote and check status. Do not resend a payment.')}
+ if(r.status===401||r.status===403)throw new Error('Use the same enrolled machine account that owns this quote.');
+ if(r.status===429||r.status===503)throw new Error('Temporarily unavailable. Respect backoff and keep the original quote.');
+ return r;
+}
+function sameJob(data,id,product){
+ check(data&&typeof data==='object'&&!Array.isArray(data)&&data.quote_id===id,'Response does not identify the same quote');
+ check(data.product==null||data.product===product,'Response product differs from the original quote');
+}
+export async function enrolledStatus({quote,product,bearer}){
+ const {id,status}=quoteIdentity(quote,product);
+ const r=await readJob(status,bearer,false);
+ check([200,202].includes(r.status),'Job status returned HTTP '+r.status+'. Keep the original quote.');
+ sameJob(r.data,id,product);
+ check(typeof r.data.state==='string'&&r.data.state.length>0,'Missing job state');
+ return {httpStatus:r.status,quoteId:id,state:r.data.state,data:r.data};
+}
+export async function enrolledTerms({quote,product,bearer,expectedAmountAtomic,expectedRecipient}){
+ const {id,payment}=quoteIdentity(quote,product);
+ const {amount_minor:minor,expires_ts:expires,currency}=quote;
+ check(currency==='USD'&&Number.isSafeInteger(minor)&&minor>0&&typeof expectedAmountAtomic==='string'&&String(BigInt(minor)*10000n)===expectedAmountAtomic,'Check the original USD quote and expected atomic USDC amount');
+ check(typeof expectedRecipient==='string'&&/^0x[0-9a-fA-F]{40}$/.test(expectedRecipient)&&!/^0x0{40}$/.test(expectedRecipient),'Provide an independently approved recipient address');
+ const special=['ad_tracking_guard','mcp_security_audit'].includes(product);
+ if(special)check(lower(expectedRecipient)!==lower(merchant),'Use the independently approved recipient for this customer-funded product');
+ check(Number.isSafeInteger(expires)&&expires>unix(),'Quote expired. Check status before considering a new order.');
+ const r=await readJob(payment,bearer,true);
+ const d=r.data;
+ if([200,202,409,410].includes(r.status)){
+  if(d?.quote_id!=null)sameJob(d,id,product);
+  return {quoteId:id,httpStatus:r.status,outcome:'check_status',paymentAuthorized:false};
+ }
+ check(r.status===402,'Payment terms returned HTTP '+r.status+'. Keep the original quote.');
+ sameJob(d,id,product);
+ check(d.state==='awaiting_payment'&&!d.error&&d.payment_verified!==true&&!r.headers.has('payment-response'),'Unexpected payment state. Check the original job.');
+ const required=decode(r.headers.get('payment-required'));
+ check(same(required,d.payment_required)&&required.x402Version===2&&required.resource?.url===payment,'Unmatched payment challenge or quote URL');
+ check(Array.isArray(required.accepts)&&required.accepts.length===1,'Expected a single offer');
+ const t=required.accepts[0];
+ check(t.scheme==='exact'&&t.network===BASE&&lower(t.asset)===lower(USDC)&&t.amount===expectedAmountAtomic&&lower(t.payTo)===lower(expectedRecipient),'Unapproved quote payment terms');
+ check(Number.isSafeInteger(t.maxTimeoutSeconds)&&t.maxTimeoutSeconds>0&&t.maxTimeoutSeconds<=180&&t.extra?.name==='USD Coin'&&t.extra.version==='2'&&(t.extra.assetTransferMethod??'eip3009')==='eip3009','Incompatible Base authorization');
+ const binding=d.matrix_payment_binding,nonce=r.headers.get('x-matrix-payment-nonce');
+ if(binding!=null||nonce!==null){
+  check(binding?.version===1&&binding.required===true&&binding.quote_expires_ts===expires&&/^0x[0-9a-f]{64}$/i.test(nonce)&&binding.authorization_nonce===nonce,'Quote nonce or expiry mismatch');
+ }
+ const mode=d.matrix_payment_mode;
+ check(mode==null||mode==='server_reserved_nonce'||mode==='standard_quote_proof_v1','Unsupported quote payment workflow');
+ if(mode==='standard_quote_proof_v1'){
+  const proof=d.matrix_quote_commitment;
+  check(binding==null&&nonce===null&&proof?.quote?.quote_id===id&&proof.quote.product===product&&proof.quote.amount_minor===minor&&proof.quote.currency===currency&&proof.quote.expires_ts===expires&&proof.offer?.resource_url===payment,'Unmatched quotation proof');
+ }
+ check(unix()<expires,'Quote expired during discovery. Check status.');
+ // Always hand off to the appropriate quote-aware buyer. A 402 is never
+ // consent. Keep the returned envelope private, including any bound nonce.
+ return {quoteId:id,httpStatus:402,outcome:'review_required',paymentAuthorized:false,
+  client:special?'recipient_aware_v1.3.0':'merchant_quote_client',
+  expires,challenge:required,envelope:d};
 }
