@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFile,readdir,mkdtemp,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {discover,purchase,recover,enrolledQuote} from './direct-order.mjs';
+import {discover,purchase,recover,enrolledQuote,enrolledTerms,enrolledStatus} from './direct-order.mjs';
 
 const directoryData=JSON.parse(await readFile(new URL('../agent-discovery.json',import.meta.url),'utf8'));
 const offers=directoryData.native_direct_purchase.products;
@@ -123,4 +123,89 @@ test('enrolled HTTP and named MCP quotes agree and refuse zero capacity',async t
  });
  assert.deepEqual(await enrolledQuote(o),await enrolledQuote({...o,transport:'http'}));
  capacity=0;await assert.rejects(()=>enrolledQuote(o),/held/);assert.equal(requests,4);
+});
+
+const minorPrices={checkout_monitor:60,commerce_guard:250,ad_tracking_guard:800,tender_intelligence:399,mcp_security_audit:500,tradoviq_market_statistics:5,tradoviq_portfolio_risk:10,tradoviq_backtesting:20};
+const account='mat_agent_live_LOCAL_FIXTURE';
+function quoteFixture(product='tradoviq_market_statistics'){
+ const quote_id='1a'.repeat(16),base='https://agents.matrixdigitalltd.com/v1/agent/jobs/'+quote_id;
+ const quote={product,quote_id,currency:'USD',amount_minor:minorPrices[product],expires_ts:Math.floor(Date.now()/1000)+900,payment_url:base+'/payment',status_url:base+'/status'};
+ const special=['ad_tracking_guard','mcp_security_audit'].includes(product);
+ const expectedRecipient=special?'0x'+'20'.repeat(20):merchant;
+ const expectedAmountAtomic=String(quote.amount_minor*10000);
+ const inputs={quote,product,bearer:account,expectedRecipient,expectedAmountAtomic};
+ const terms={network:'eip155:8453',asset:offers.find(o=>o.id==='web').asset,scheme:'exact',amount:expectedAmountAtomic,payTo:expectedRecipient,maxTimeoutSeconds:180,extra:{version:'2',name:'USD Coin',assetTransferMethod:'eip3009'}};
+ const required={x402Version:2,resource:{url:quote.payment_url},accepts:[terms]};
+ const body={quote_id,state:'awaiting_payment',payment_required:required};
+ const reply=()=>json(body,402,{'payment-required':b64(required)});
+ return {quote,inputs,terms,required,body,reply};
+}
+
+test('HTTP and MCP quotes for all eight products lead to one unpaid terms request, with no wallet',async t=>{
+ let f,termsCount=0;
+ t.mock.method(globalThis,'fetch',async(url,opt)=>{
+  const {quote}=f,route='/v1/tools/'+quote.product+'/analyze';
+  const reply=v=>json(v);
+  if(url.endsWith('/catalog'))return reply({products:[{id:quote.product,route_availability:{[route]:'wallet_enrolled_mainnet'}}],route_financial_capacity:{[route]:1},mainnet_payments_enabled:true});
+  assert.equal(opt.headers.Authorization,'Bearer '+account);assert.equal(opt.redirect,'error');assert.equal(opt.credentials,'omit');
+  assert.equal(new Headers(opt.headers).has('payment-signature'),false);
+  if(url===quote.payment_url){assert.equal(opt.body,'{}');assert.equal(opt.method,'POST');termsCount++;return f.reply()}
+  const call=JSON.parse(opt.body);
+  if(url.endsWith('/agent/quotes')){assert.equal(call.route,route);return reply(quote)}
+  assert.ok(url.endsWith('/agent/mcp'));
+  if(call.method==='notifications/initialized')return new Response(null,{status:202});
+  if(call.method==='initialize')return reply({id:call.id,jsonrpc:'2.0',result:{protocolVersion:'2025-11-25'}});
+  assert.equal(call.params.name,'matrix_'+quote.product+'_quote');
+  return reply({id:call.id,jsonrpc:'2.0',result:{content:[{type:'text',text:JSON.stringify(quote)}]}});
+ });
+ for(const product of Object.keys(minorPrices))for(const transport of ['http','mcp']){
+  f=quoteFixture(product);
+  const quote=await enrolledQuote({product,transport,bearer:account,idempotencyKey:'synthetic-'+transport+'-'+product,payload:{fixture:true}});
+  const answer=await enrolledTerms({...f.inputs,quote});
+  assert.equal(answer.paymentAuthorized,false);assert.equal(answer.outcome,'review_required');
+  assert.deepEqual(answer.challenge,f.required);
+  assert.equal(answer.client,['ad_tracking_guard','mcp_security_audit'].includes(product)?'recipient_aware_v1.3.0':'merchant_quote_client');
+ }
+ assert.equal(termsCount,16);
+});
+
+test('quote substitutions, unexpected price, expiry, wrong link or recipient never proceed',async t=>{
+ let f=quoteFixture(),calls=0;
+ const net=t.mock.method(globalThis,'fetch',async()=>{calls++;return f.reply()});
+ for(const part of [{quote_id:'invalid'},{product:'other'},{payment_url:f.quote.payment_url+'?next=other'},{status_url:'https://example.com/status'},{amount_minor:100},{currency:'other'},{expires_ts:0}]){
+  await assert.rejects(()=>enrolledTerms({...f.inputs,quote:{...f.quote,...part}}));
+ }
+ await assert.rejects(()=>enrolledTerms({...quoteFixture('ad_tracking_guard').inputs,expectedRecipient:merchant}));
+ assert.equal(calls,0);
+ for(const change of [{amount:'99999'},{scheme:'other'},{asset:payer},{payTo:payer},{network:'other'},{maxTimeoutSeconds:0}]){
+  f=quoteFixture();Object.assign(f.terms,change);await assert.rejects(()=>enrolledTerms(f.inputs));
+ }
+ f=quoteFixture();f.body.quote_id='1b'.repeat(16);await assert.rejects(()=>enrolledTerms(f.inputs));
+ f=quoteFixture();f.required.resource.url='https://example.com/';await assert.rejects(()=>enrolledTerms(f.inputs));
+ f=quoteFixture();f.body.payment_required={};await assert.rejects(()=>enrolledTerms(f.inputs));
+ f=quoteFixture();f.body.matrix_payment_binding={required:true};await assert.rejects(()=>enrolledTerms(f.inputs));
+ f=quoteFixture();f.body.matrix_payment_mode='standard_quote_proof_v1';await assert.rejects(()=>enrolledTerms(f.inputs));
+ f=quoteFixture();const nonce='0x'+'99'.repeat(32);
+ f.body.matrix_payment_binding={required:true,version:1,quote_expires_ts:f.quote.expires_ts,authorization_nonce:nonce};
+ net.mock.mockImplementation(async()=>json(f.body,402,{'payment-required':b64(f.required),'x-matrix-payment-nonce':nonce}));
+ assert.equal((await enrolledTerms(f.inputs)).paymentAuthorized,false);
+});
+
+test('a pending or previous charge routes to authenticated status, even after expiry',async t=>{
+ const {quote,inputs}=quoteFixture();let http=202,submissions=0,reads=0;
+ t.mock.method(globalThis,'fetch',async(url,opt)=>{
+  assert.equal(opt.headers.Authorization,'Bearer '+account);
+  if(url===quote.payment_url){assert.equal(opt.body,'{}');submissions++;return json({quote_id:quote.quote_id},http)}
+  assert.equal(url,quote.status_url);assert.equal(opt.method,'GET');assert.equal(opt.body,undefined);reads++;
+  return json({quote_id:quote.quote_id,state:'payment_reconciliation_pending'});
+ });
+ for(http of [200,202,409,410]){
+  const r=await enrolledTerms(inputs);
+  assert.equal(r.outcome,'check_status');assert.equal(r.paymentAuthorized,false);assert.ok(!r.challenge);
+ }
+ for(http of [401,403,429,503])await assert.rejects(()=>enrolledTerms(inputs));
+ const expired={...inputs,quote:{...quote,expires_ts:0}};
+ assert.equal((await enrolledStatus(expired)).state,'payment_reconciliation_pending');
+ await assert.rejects(()=>enrolledStatus({...expired,quote:{...quote,status_url:'https://example.com/'}}));
+ assert.equal(submissions,8);assert.equal(reads,1);
 });
