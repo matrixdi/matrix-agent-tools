@@ -68,6 +68,40 @@ For the generic matrix_quote tool or POST /v1/agent/quotes use this object. Incl
 
 Use the quote's payment URL only after checking ownership, expiry, product, payload, approved merchant, network, currency and amount. A quote is unpaid. Send the status tool a quote_id only after a successful quote. If PUBLIC_MAINNET_ADMISSION_UNAVAILABLE is returned, first validate the route against the catalogue and confirm current capacity. For HTTP 401 check the enrolled machine credential. For HTTP 400 compare input with the product schema and idempotency requirements. Avoid retry loops.
 
+### After an enrolled quote
+
+Save the quote returned by the named MCP tool or HTTP API with its inputs and original idempotency key. The quote has a deadline in `expires_ts` (Unix seconds). A buyer that stops after the quote will never reach payment. A quote and a price check are both unpaid.
+
+For an existing job, use the same machine's bearer credential in the HTTP authorization header. Check the product, quote ID and both URLs against the original job. Reject redirects. For first-time review, POST **only** `{}` to `https://agents.matrixdigitalltd.com/v1/agent/jobs/{quote_id}/payment` without a payment signature. Require an HTTP 402 with matching `PAYMENT-REQUIRED` and `payment_required` fields. The price in USD cents (`amount_minor`) multiplied by 10,000 must equal the exact USDC atomic amount approved by the buyer.
+
+This Node example uses an already saved quote and a trusted local spending policy. It cannot sign or submit payments.
+
+```js
+import { enrolledTerms, enrolledStatus } from './examples/direct-order.mjs';
+
+export async function reviewJob({ savedQuote, policy, machineCredential, alreadyAttempted }) {
+  const job = { quote: savedQuote, product: policy.product, bearer: machineCredential };
+  // If there is any doubt about a previous submission, check the same job.
+  if (alreadyAttempted !== false || Date.now() >= savedQuote.expires_ts * 1000) {
+    return enrolledStatus(job);
+  }
+  const review = await enrolledTerms({
+    ...job,
+    expectedAmountAtomic: policy.amountAtomic,
+    expectedRecipient: policy.recipient
+  });
+  if (review.outcome === 'check_status') return enrolledStatus(job);
+  return review;
+}
+```
+
+For example, a 0.05 USDC limit for an exact statistics quote uses the string `"50000"`. Get the recipient from independent buyer policy. Never copy it from an unverified response. Keep bearer credentials, nonce bindings, private quote data and result contents out of prompts and logs.
+
+- `review_required` means the buyer can review the returned terms. It grants no payment authority. Preserve the complete original quote and envelope. Use a compatible quote-aware buyer to verify the exact request and all required nonce or proof bindings before signing. For Ad Tracking Guard and MCP Security Audit require the recipient-aware v1.3.0 workflow. Stop if the signed workflow and original quote are incompatible. Never submit the direct-order adapter against a quoted job.
+- `check_status` means read the authenticated `GET /v1/agent/jobs/{quote_id}/status` response. The helper also supports that check after the original quote expires. Distinguish payment verification, job completion, failure and refund status. On an interruption or conflict check the original job first. A pending state or expired timestamp alone never justifies a replacement payment.
+
+The offline tests cover both quotation transports with simulated job responses. They do not certify wallet signing, live settlement or customer refunds.
+
 ## Default payment protocol
 
 The default is the server-reserved nonce workflow.
