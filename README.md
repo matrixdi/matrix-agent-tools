@@ -6,6 +6,8 @@ Matrix Agent Tools by Matrix Digital Ltd enables AI agents to discover specialis
 
 ## Direct orders without Matrix enrolment
 
+[Check a live price](https://market.matrixdigitalltd.com/order) or [read the four direct offers as JSON](https://agents.matrixdigitalltd.com/direct-orders.json). Web Intelligence Standard, market statistics and Checkout Monitor are three services. Checkout Monitor has separate Base and Solana routes. The marketplace sends buyers to the provider. Its own payment execution is still in preview.
+
 A bot with an x402 v2 wallet can request a live offer from one of these four endpoints. Use POST with JSON. Prices below are reference amounts in USDC. The current offer decides availability.
 
 | Service | Network | USDC | POST path |
@@ -14,6 +16,8 @@ A bot with an x402 v2 wallet can request a live offer from one of these four end
 | Tradoviq Market Statistics | Base | 0.05 | `/v1/direct/tradoviq_market_statistics` |
 | Checkout Monitor | Base | 0.60 | `/v1/direct/checkout_monitor` |
 | Checkout Monitor | Solana | 0.60 | `/v1/direct/solana/checkout_monitor` |
+
+Base Checkout Monitor documents a one-attempt pilot limit. Verify admission before signing. Solana has a separate checkout service. An unsigned offer does not establish remaining settlement capacity.
 
 ### Request a price without paying
 
@@ -65,7 +69,7 @@ Eight products also support authenticated quotations on Base. For Web Intelligen
 | Tradoviq Backtesting | 0.20 | Quotation |
 | Matrix Web Intelligence Secure | 0.005 | Request-bound x402 |
 
-Deployment Guard remains unreleased. Tradoviq products are research-only; no live trading. Availability may change; check the live catalogue for the eight quotation-based services and the live HTTP offer for Web Intelligence.
+Deployment Guard remains unreleased. Tradoviq products provide research only and cannot trade. Check the live catalogue for the eight quotation-based services and the live HTTP offer for Web Intelligence.
 
 Protected live network operations remain held.
 
@@ -96,7 +100,7 @@ The live MCP tools/list response was verified on 12 December 2026 with 13 tools:
 - matrix_web_intelligence_purchase_guide
 - matrix_product_preview
 
-Quotation tools create unpaid quotes, not paid execution. The Web Intelligence tool returns purchasing instructions, not webpage content.
+Quotation tools create unpaid quotes. The Web Intelligence tool returns purchase instructions. Use the HTTP endpoint to extract a webpage.
 
 Inspect the current tool schemas before invoking them.
 
