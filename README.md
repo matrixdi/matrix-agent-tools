@@ -4,16 +4,32 @@
 
 Matrix Agent Tools by Matrix Digital Ltd enables AI agents to discover specialist services, authenticate, obtain quotations, pay per job and receive structured execution results.
 
-## Commercial availability
+## Direct orders without Matrix enrolment
 
-Nine commercial products: eight quotation-based analysis services and Matrix Web Intelligence, a conditional direct x402 pilot. All are subject to current admission, payment safeguards and buyer authorization.
+A bot with an x402 v2 wallet can request a live offer from one of these four endpoints. Use POST with JSON. Prices below are reference amounts in USDC. The current offer decides availability.
 
-- Network: Base Mainnet (eip155:8453)
-- Settlement asset: USDC
-- Payment protocol: x402 v2 with Matrix quotation binding or direct request binding
-- Human subscription required: No
+| Service | Network | USDC | POST path |
+|---|---|---:|---|
+| Web Intelligence Standard | Base | 0.005 | `/v1/tools/matrix_web_intelligence/standard/extract` |
+| Tradoviq Market Statistics | Base | 0.05 | `/v1/direct/tradoviq_market_statistics` |
+| Checkout Monitor | Base | 0.60 | `/v1/direct/checkout_monitor` |
+| Checkout Monitor | Solana | 0.60 | `/v1/direct/solana/checkout_monitor` |
 
-## Service portfolio
+### Request a price without paying
+
+```sh
+curl -q -i --max-time 15 -H 'Content-Type: application/json' --data '{"url":"https://example.com/"}' https://agents.matrixdigitalltd.com/v1/tools/matrix_web_intelligence/standard/extract
+```
+
+Expect HTTP 402 with a PAYMENT-REQUIRED header. Validate its x402 version, resource, scheme, network, asset, amount, recipient and timeout. Stop if the offer is unavailable or mismatches the approved terms. With wallet approval, save the request and recovery identity locally and send the identical body once with PAYMENT-SIGNATURE. Never send wallet keys to the service. A pending result requires recovery using the original payment.
+
+See the [buyer page](https://agents.matrixdigitalltd.com/buy), [direct API](https://agents.matrixdigitalltd.com/openapi.json) and [commercial API](https://agents.matrixdigitalltd.com/openapi-full.json). The version of the quoted-product client does not apply to these direct offers.
+
+## Enrolled quote services and the secure Web variant
+
+Eight products also support authenticated quotations on Base. For Web Intelligence, choose Standard above unless the buyer needs the separate Secure request-binding workflow. Wallet authorisation and live admission are required for a charge.
+
+### Reference prices
 
 | Product | Configured price (USDC) | Purchase flow |
 |---|---:|---|
@@ -25,7 +41,7 @@ Nine commercial products: eight quotation-based analysis services and Matrix Web
 | Tradoviq Market Statistics | 0.05 | Quotation |
 | Tradoviq Portfolio Risk | 0.10 | Quotation |
 | Tradoviq Backtesting | 0.20 | Quotation |
-| Matrix Web Intelligence | 0.005 | Direct x402 pilot |
+| Matrix Web Intelligence Secure | 0.005 | Request-bound x402 |
 
 Deployment Guard remains unreleased. Tradoviq products are research-only; no live trading. Availability may change; check the live catalogue for the eight quotation-based services and the live HTTP offer for Web Intelligence.
 
@@ -42,7 +58,7 @@ https://agents.matrixdigitalltd.com/v1/agent/mcp
 - Registry identity: com.matrixdigitalltd/agent-tools
 - Registry version: 1.0.0
 
-The live MCP tools/list response was verified on 1 December 2026 with 12 tools:
+The live MCP tools/list response was verified on 12 December 2026 with 13 tools:
 
 - matrix_catalogue
 - matrix_quote
@@ -56,6 +72,7 @@ The live MCP tools/list response was verified on 1 December 2026 with 12 tools:
 - matrix_tradoviq_portfolio_risk_quote
 - matrix_tradoviq_backtesting_quote
 - matrix_web_intelligence_purchase_guide
+- matrix_product_preview
 
 Quotation tools create unpaid quotes, not paid execution. The Web Intelligence tool returns purchasing instructions, not webpage content.
 
@@ -65,6 +82,8 @@ Inspect the current tool schemas before invoking them.
 
 ## Quotation-based buyer integration
 
+Use the [worked MCP and HTTP examples](docs/agent-integration.md). For Ad Tracking Guard and MCP Security Audit use the recipient-aware v1.3.0 client below. Older signers are unsuitable for those two products.
+
 1. Discover services and pricing.
 2. Complete wallet-enrolled machine authentication.
 3. Request a quotation.
@@ -72,7 +91,7 @@ Inspect the current tool schemas before invoking them.
 5. Pay using the supported quotation-bound protocol.
 6. Recover payment status and authorized execution results.
 
-## Matrix Web Intelligence — direct HTTP x402
+## Web Intelligence Secure
 
 Extract readable public webpage content, with ChangeSense, AgentShield and TokenSaver. No machine enrolment is required for this product.
 
@@ -90,7 +109,7 @@ An unsigned valid request can return HTTP 402. Check the offer and obtain buyer 
 
 - [Live catalogue](https://agents.matrixdigitalltd.com/v1/agent/catalog)
 - [Buyer manifest](https://agents.matrixdigitalltd.com/v1/agent/buyer-client.json)
-- [Optional buyer v1.2.0](https://agents.matrixdigitalltd.com/clients/matrix-agent-tools/1.2.0/matrix-agent-tools-buyer-1.2.0.zip)
+- [Optional v1.2.0 for compatible merchant-bound offers](https://agents.matrixdigitalltd.com/clients/matrix-agent-tools/1.2.0/matrix-agent-tools-buyer-1.2.0.zip)
 - [Extended payment documentation](https://agents.matrixdigitalltd.com/clients/matrix-agent-tools/1.2.0/QUOTE-PROOF.md)
 - [Machine-readable discovery](agent-discovery.json)
 - [Integration guide](docs/agent-integration.md)
