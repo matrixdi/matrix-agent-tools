@@ -104,13 +104,27 @@ async function reserve(file,record){
  const dir=await open(join(file,'..'),'r');
  try{await dir.sync()}finally{await dir.close()}
 }
-function result(r,record){
+function result(r,record,recovery=false){
  const value={status:r.status,record,outcome:'unresolved',data:r.data};
- if(r.status===200&&r.data&&typeof r.data==='object'&&!r.data.error){
-  value.outcome='result_received';
-  const h=r.headers.get('payment-response');
-  if(h){try{value.receipt=decode(h)}catch{value.receipt_error=true}}
+ const d=r.data,h=r.headers.get('payment-response');
+ if(h!==null){
+  try{
+   const receipt=decode(h);
+   check(receipt.success===true&&receipt.network===BASE&&/^0x[0-9a-fA-F]{64}$/.test(receipt.transaction),'Invalid settlement receipt');
+   check(receipt.payer==null||lower(receipt.payer)===record.payer,'Receipt is for a different payer');
+   value.receipt=receipt;
+  }catch{value.receipt_error=true;return value}
  }
+ if(!d||typeof d!=='object'||Array.isArray(d)||!Object.keys(d).length)return value;
+ if((d.payment_id!=null&&d.payment_id!==record.payment_id)||(d.request_digest!=null&&d.request_digest!==record.request_digest)){
+  value.identity_conflict=true;return value;
+ }
+ if(r.status!==200||d.error||d.success===false||d.ok===false||d.pending===true)return value;
+ if([d.status,d.state,d.payment_status,d.delivery_status].some(s=>typeof s==='string'&&/pending|waiting|processing|unknown|denied|failed|error|held|rejected|unresolved|expired|queued|in_progress|cancelled/i.test(s)))return value;
+ // Statistics and Checkout return results through authenticated recovery only.
+ if(!recovery&&record.service!=='web')return value;
+ if(!Object.keys(d).some(k=>!['status','state','success','ok','pending','payment_status','delivery_status','payment_id','request_digest','recovery_url','error'].includes(k)&&d[k]!=null))return value;
+ value.outcome='result_received';
  return value;
 }
 // The supplied local wallet client creates an x402 v2 PaymentPayload only.
@@ -163,7 +177,7 @@ export async function recover({id,signMessage,directory}){
  }
  const signature=await signMessage({payer,message});
  check(/^0x[0-9a-fA-F]{130}$/.test(signature)&&unix()<expires,'Expired or invalid proof');
- return result(await post(HOST+path,canonical({...proof,signature})),r);
+ return result(await post(HOST+path,canonical({...proof,signature})),r,true);
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
  const [service='web',json]=process.argv.slice(2);
