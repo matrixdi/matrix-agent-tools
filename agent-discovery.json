@@ -41,7 +41,29 @@
       "idempotency_key"
     ],
     "generic_quote_route_source": "Use the analysis route. A direct endpoint or marketplace URL is not a quote route.",
-    "full_api": "https://agents.matrixdigitalltd.com/openapi-full.json"
+    "full_api": "https://agents.matrixdigitalltd.com/openapi-full.json",
+    "quote_follow_up": {
+      "authorization": "same_enrolled_machine_bearer_header",
+      "quote_id_pattern": "^[a-f0-9]{32}$",
+      "expires_field_unix_seconds": "expires_ts",
+      "unsigned_terms": {
+        "method": "POST",
+        "url_template": "https://agents.matrixdigitalltd.com/v1/agent/jobs/{quote_id}/payment",
+        "content_type": "application/json",
+        "body": {},
+        "payment_signature_required": false,
+        "expected_http": 402,
+        "terms_header": "PAYMENT-REQUIRED",
+        "terms_body_field": "payment_required",
+        "automatic_payment_authorized": false
+      },
+      "original_job_status": {
+        "method": "GET",
+        "url_template": "https://agents.matrixdigitalltd.com/v1/agent/jobs/{quote_id}/status"
+      },
+      "guide": "https://github.com/matrixdi/matrix-agent-tools/blob/main/docs/agent-integration.md#after-an-enrolled-quote",
+      "uncertain_payment": "Check the original job. Never sign a replacement payment to recover a result."
+    }
   },
   "catalogue": "https://agents.matrixdigitalltd.com/v1/agent/catalog",
   "buyer_manifest": "https://agents.matrixdigitalltd.com/v1/agent/buyer-client.json",
@@ -410,6 +432,12 @@
       "eip155:8453",
       "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
     ],
-    "offline_tests": "https://github.com/matrixdi/matrix-agent-tools/blob/main/examples/direct-order.test.mjs"
+    "offline_tests": "https://github.com/matrixdi/matrix-agent-tools/blob/main/examples/direct-order.test.mjs",
+    "enrolled_operations": [
+      "enrolledQuote",
+      "enrolledTerms",
+      "enrolledStatus"
+    ],
+    "enrolled_signing": false
   }
 }
