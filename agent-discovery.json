@@ -259,7 +259,8 @@
         "buyer_guide": "https://agents.matrixdigitalltd.com/llms.txt",
         "delivery": "result_or_pending",
         "pending_policy": "Retain the original authorization and request. Never pay again to recover an uncertain result.",
-        "recovery_endpoint": "https://agents.matrixdigitalltd.com/v1/tools/matrix_web_intelligence/standard/recover"
+        "recovery_endpoint": "https://agents.matrixdigitalltd.com/v1/tools/matrix_web_intelligence/standard/recover",
+        "buyer_page": "https://agents.matrixdigitalltd.com/order#web"
       },
       {
         "id": "stats",
@@ -291,7 +292,8 @@
         "buyer_guide": "https://agents.matrixdigitalltd.com/llms.txt",
         "delivery": "asynchronous_finalized_recovery",
         "pending_policy": "Retain the original authorization and request. Never pay again to recover an uncertain result.",
-        "recovery_endpoint": "https://agents.matrixdigitalltd.com/v1/direct/tradoviq_market_statistics/recover"
+        "recovery_endpoint": "https://agents.matrixdigitalltd.com/v1/direct/tradoviq_market_statistics/recover",
+        "buyer_page": "https://agents.matrixdigitalltd.com/order#stats"
       },
       {
         "id": "checkout",
@@ -329,7 +331,10 @@
         "delivery": "asynchronous_finalized_recovery",
         "pending_policy": "Retain the original authorization and request. Never pay again to recover an uncertain result.",
         "recovery_endpoint": "https://agents.matrixdigitalltd.com/v1/direct/checkout_monitor/recover",
-        "buyer_manifest": "https://agents.matrixdigitalltd.com/v1/agent/checkout-native-purchase.json"
+        "buyer_manifest": "https://agents.matrixdigitalltd.com/v1/agent/checkout-native-purchase.json",
+        "buyer_page": "https://agents.matrixdigitalltd.com/order#checkout",
+        "maximum_checkout_lifetime_attempts": 1,
+        "capacity_requires_live_admission": true
       },
       {
         "id": "solana",
@@ -365,7 +370,8 @@
         },
         "buyer_guide": "https://agents.matrixdigitalltd.com/openapi.json",
         "delivery": "result_or_pending",
-        "pending_policy": "Retain the original authorization and request. Never pay again to recover an uncertain result."
+        "pending_policy": "On HTTP 202 follow the service contract with the identical signed authorization and identical body. Never create a replacement payment.",
+        "buyer_page": "https://agents.matrixdigitalltd.com/order#solana"
       }
     ],
     "provider": "Matrix Digital Ltd",
@@ -375,7 +381,12 @@
       "Verify the resource, network, asset, amount, merchant and timeout against buyer policy. Stop on mismatch.",
       "Get wallet approval, save the original request and recovery details, then send the identical request with PAYMENT-SIGNATURE once.",
       "If execution or settlement is uncertain, follow the recovery contract and do not generate a new payment."
-    ]
+    ],
+    "directory_url": "https://agents.matrixdigitalltd.com/direct-orders.json",
+    "buyer_page": "https://market.matrixdigitalltd.com/order",
+    "execution": "provider_endpoint",
+    "unique_services": 3,
+    "marketplace_checkout_required": false
   },
   "native_discovery": "https://agents.matrixdigitalltd.com/openapi.json",
   "purchase_guide": "https://agents.matrixdigitalltd.com/buy",
@@ -398,6 +409,7 @@
     "discovery_networks": [
       "eip155:8453",
       "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
-    ]
+    ],
+    "offline_tests": "https://github.com/matrixdi/matrix-agent-tools/blob/main/examples/direct-order.test.mjs"
   }
 }
