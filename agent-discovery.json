@@ -25,9 +25,23 @@
       "matrix_tradoviq_market_statistics_quote",
       "matrix_tradoviq_portfolio_risk_quote",
       "matrix_tradoviq_backtesting_quote",
-      "matrix_web_intelligence_purchase_guide"
+      "matrix_web_intelligence_purchase_guide",
+      "matrix_product_preview"
     ],
-    "tools_verified_date": "2026-12-01"
+    "tools_verified_date": "2026-12-12",
+    "payment_transport": "Use the payment URL returned by an authenticated quote. An MCP tool call alone cannot authorize a payment.",
+    "quote_endpoint": "https://agents.matrixdigitalltd.com/v1/agent/quotes",
+    "product_quote_fields": [
+      "payload",
+      "idempotency_key"
+    ],
+    "generic_quote_fields": [
+      "route",
+      "payload",
+      "idempotency_key"
+    ],
+    "generic_quote_route_source": "Use the analysis route. A direct endpoint or marketplace URL is not a quote route.",
+    "full_api": "https://agents.matrixdigitalltd.com/openapi-full.json"
   },
   "catalogue": "https://agents.matrixdigitalltd.com/v1/agent/catalog",
   "buyer_manifest": "https://agents.matrixdigitalltd.com/v1/agent/buyer-client.json",
@@ -50,7 +64,13 @@
       "ad_tracking_guard",
       "mcp_security_audit"
     ],
-    "customer_funded_shared_reserve_exclusive": true
+    "customer_funded_shared_reserve_exclusive": true,
+    "buyer_selection": {
+      "ad_tracking_guard": "recipient_aware_buyer",
+      "mcp_security_audit": "recipient_aware_buyer",
+      "other_quoted_products": "buyer_manifest"
+    },
+    "customer_funded_payment_mode": "standard_quote_proof_v1"
   },
   "buyer_extension": {
     "version": "1.2.0",
@@ -60,7 +80,12 @@
     "documentation_url": "https://agents.matrixdigitalltd.com/clients/matrix-agent-tools/1.2.0/QUOTE-PROOF.md",
     "nonce_preregistration_required": true,
     "additional_wallet_proof_required": true,
-    "product_specific_recipient_compatibility_certified": false
+    "product_specific_recipient_compatibility_certified": false,
+    "exclude_products": [
+      "ad_tracking_guard",
+      "mcp_security_audit"
+    ],
+    "scope": "Optional proof mode for compatible merchant-bound offers only"
   },
   "products": [
     {
@@ -68,35 +93,58 @@
       "name": "Checkout Monitor",
       "availability": "consult_live_catalogue",
       "execution_mode": "offline_analysis",
-      "marketplace_endpoint": "https://agents.matrixdigitalltd.com/v1/marketplace/checkout_monitor"
+      "marketplace_endpoint": "https://agents.matrixdigitalltd.com/v1/marketplace/checkout_monitor",
+      "wallet_enrolment_required": true,
+      "mcp_quote_tool": "matrix_checkout_monitor_quote",
+      "analysis_route": "/v1/tools/checkout_monitor/analyze",
+      "direct_offer_ids": [
+        "checkout",
+        "solana"
+      ]
     },
     {
       "id": "commerce_guard",
       "name": "Commerce Guard",
       "availability": "consult_live_catalogue",
       "execution_mode": "offline_analysis",
-      "marketplace_endpoint": "https://agents.matrixdigitalltd.com/v1/marketplace/commerce_guard"
+      "marketplace_endpoint": "https://agents.matrixdigitalltd.com/v1/marketplace/commerce_guard",
+      "wallet_enrolment_required": true,
+      "mcp_quote_tool": "matrix_commerce_guard_quote",
+      "analysis_route": "/v1/tools/commerce_guard/analyze",
+      "direct_offer_ids": []
     },
     {
       "id": "ad_tracking_guard",
       "name": "Ad Tracking Guard",
       "availability": "consult_live_catalogue",
       "execution_mode": "offline_analysis",
-      "marketplace_endpoint": "https://agents.matrixdigitalltd.com/v1/marketplace/ad_tracking_guard"
+      "marketplace_endpoint": "https://agents.matrixdigitalltd.com/v1/marketplace/ad_tracking_guard",
+      "wallet_enrolment_required": true,
+      "mcp_quote_tool": "matrix_ad_tracking_guard_quote",
+      "analysis_route": "/v1/tools/ad_tracking_guard/analyze",
+      "direct_offer_ids": []
     },
     {
       "id": "tender_intelligence",
       "name": "Tender Intelligence",
       "availability": "consult_live_catalogue",
       "execution_mode": "offline_analysis",
-      "marketplace_endpoint": "https://agents.matrixdigitalltd.com/v1/marketplace/tender_intelligence"
+      "marketplace_endpoint": "https://agents.matrixdigitalltd.com/v1/marketplace/tender_intelligence",
+      "wallet_enrolment_required": true,
+      "mcp_quote_tool": "matrix_tender_intelligence_quote",
+      "analysis_route": "/v1/tools/tender_intelligence/analyze",
+      "direct_offer_ids": []
     },
     {
       "id": "mcp_security_audit",
       "name": "MCP Security Audit",
       "availability": "consult_live_catalogue",
       "execution_mode": "offline_analysis",
-      "marketplace_endpoint": "https://agents.matrixdigitalltd.com/v1/marketplace/mcp_security_audit"
+      "marketplace_endpoint": "https://agents.matrixdigitalltd.com/v1/marketplace/mcp_security_audit",
+      "wallet_enrolment_required": true,
+      "mcp_quote_tool": "matrix_mcp_security_audit_quote",
+      "analysis_route": "/v1/tools/mcp_security_audit/analyze",
+      "direct_offer_ids": []
     },
     {
       "id": "deployment_guard",
@@ -108,21 +156,35 @@
       "name": "Tradoviq Market Statistics",
       "availability": "consult_live_catalogue",
       "execution_mode": "research_only",
-      "marketplace_endpoint": "https://agents.matrixdigitalltd.com/v1/marketplace/tradoviq_market_statistics"
+      "marketplace_endpoint": "https://agents.matrixdigitalltd.com/v1/marketplace/tradoviq_market_statistics",
+      "wallet_enrolment_required": true,
+      "mcp_quote_tool": "matrix_tradoviq_market_statistics_quote",
+      "analysis_route": "/v1/tools/tradoviq_market_statistics/analyze",
+      "direct_offer_ids": [
+        "stats"
+      ]
     },
     {
       "id": "tradoviq_portfolio_risk",
       "name": "Tradoviq Portfolio Risk",
       "availability": "consult_live_catalogue",
       "execution_mode": "research_only",
-      "marketplace_endpoint": "https://agents.matrixdigitalltd.com/v1/marketplace/tradoviq_portfolio_risk"
+      "marketplace_endpoint": "https://agents.matrixdigitalltd.com/v1/marketplace/tradoviq_portfolio_risk",
+      "wallet_enrolment_required": true,
+      "mcp_quote_tool": "matrix_tradoviq_portfolio_risk_quote",
+      "analysis_route": "/v1/tools/tradoviq_portfolio_risk/analyze",
+      "direct_offer_ids": []
     },
     {
       "id": "tradoviq_backtesting",
       "name": "Tradoviq Backtesting",
       "availability": "consult_live_catalogue",
       "execution_mode": "research_only",
-      "marketplace_endpoint": "https://agents.matrixdigitalltd.com/v1/marketplace/tradoviq_backtesting"
+      "marketplace_endpoint": "https://agents.matrixdigitalltd.com/v1/marketplace/tradoviq_backtesting",
+      "wallet_enrolment_required": true,
+      "mcp_quote_tool": "matrix_tradoviq_backtesting_quote",
+      "analysis_route": "/v1/tools/tradoviq_backtesting/analyze",
+      "direct_offer_ids": []
     },
     {
       "id": "matrix_web_intelligence",
@@ -140,10 +202,12 @@
       "buyer_guide_url": "https://agents.matrixdigitalltd.com/matrix-web-intelligence/BUYER.md",
       "recovery_endpoint": "https://agents.matrixdigitalltd.com/v1/tools/matrix_web_intelligence/recover",
       "request_binding_header": "MATRIX-REQUEST-PROOF",
-      "independent_live_paid_execution_verified": false
+      "independent_live_paid_execution_verified": false,
+      "variant": "secure",
+      "standard_offer_id": "web"
     }
   ],
-  "notice": "First-party discovery metadata, not an official A2A agent card or verified Bazaar listing. Consult the live catalogue for quotation-based services and the live HTTP offer for Web Intelligence. Deployment Guard is unreleased. Product-specific MCP quote tools do not charge or execute; the Web Intelligence tool returns purchase instructions.",
+  "notice": "Use native_direct_purchase.products for the four direct offers. Other workflows have separate authentication requirements. Always verify a fresh offer. Deployment Guard is unreleased.",
   "commercial_product_count": 9,
   "availability_verification": {
     "date": "2026-12-02",
@@ -167,5 +231,158 @@
     "synthetic_recipient_policy_and_proof_fixtures_passed": true,
     "live_settlement_verified": false,
     "legacy_signers_customer_funded_qualified": false
+  },
+  "native_direct_purchase": {
+    "products": [
+      {
+        "id": "web",
+        "product": "matrix_web_intelligence_standard",
+        "name": "Web Intelligence Standard",
+        "endpoint": "https://agents.matrixdigitalltd.com/v1/tools/matrix_web_intelligence/standard/extract",
+        "method": "POST",
+        "content_type": "application/json",
+        "network": "eip155:8453",
+        "scheme": "exact",
+        "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "amount_atomic": "5000",
+        "price_usdc": "0.005",
+        "protocol": "x402_v2",
+        "wallet_enrolment_required": false,
+        "matrix_request_proof_required": false,
+        "automatic_payment_authorized": false,
+        "availability_requires_current_payment_challenge": true,
+        "payment_required_header": "PAYMENT-REQUIRED",
+        "payment_signature_header": "PAYMENT-SIGNATURE",
+        "example_request": {
+          "url": "https://example.com/"
+        },
+        "buyer_guide": "https://agents.matrixdigitalltd.com/llms.txt",
+        "delivery": "result_or_pending",
+        "pending_policy": "Retain the original authorization and request. Never pay again to recover an uncertain result.",
+        "recovery_endpoint": "https://agents.matrixdigitalltd.com/v1/tools/matrix_web_intelligence/standard/recover"
+      },
+      {
+        "id": "stats",
+        "product": "tradoviq_market_statistics",
+        "name": "Tradoviq Market Statistics",
+        "endpoint": "https://agents.matrixdigitalltd.com/v1/direct/tradoviq_market_statistics",
+        "method": "POST",
+        "content_type": "application/json",
+        "network": "eip155:8453",
+        "scheme": "exact",
+        "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "amount_atomic": "50000",
+        "price_usdc": "0.05",
+        "protocol": "x402_v2",
+        "wallet_enrolment_required": false,
+        "matrix_request_proof_required": false,
+        "automatic_payment_authorized": false,
+        "availability_requires_current_payment_challenge": true,
+        "payment_required_header": "PAYMENT-REQUIRED",
+        "payment_signature_header": "PAYMENT-SIGNATURE",
+        "example_request": {
+          "price_ticks": [
+            100,
+            110,
+            99
+          ],
+          "data_rights_attested": true
+        },
+        "buyer_guide": "https://agents.matrixdigitalltd.com/llms.txt",
+        "delivery": "asynchronous_finalized_recovery",
+        "pending_policy": "Retain the original authorization and request. Never pay again to recover an uncertain result.",
+        "recovery_endpoint": "https://agents.matrixdigitalltd.com/v1/direct/tradoviq_market_statistics/recover"
+      },
+      {
+        "id": "checkout",
+        "product": "checkout_monitor",
+        "name": "Checkout Monitor",
+        "endpoint": "https://agents.matrixdigitalltd.com/v1/direct/checkout_monitor",
+        "method": "POST",
+        "content_type": "application/json",
+        "network": "eip155:8453",
+        "scheme": "exact",
+        "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "amount_atomic": "600000",
+        "price_usdc": "0.60",
+        "protocol": "x402_v2",
+        "wallet_enrolment_required": false,
+        "matrix_request_proof_required": false,
+        "automatic_payment_authorized": false,
+        "availability_requires_current_payment_challenge": true,
+        "payment_required_header": "PAYMENT-REQUIRED",
+        "payment_signature_header": "PAYMENT-SIGNATURE",
+        "example_request": {
+          "journeys": [
+            {
+              "events": [
+                {
+                  "stage": "cart",
+                  "status": "ok",
+                  "time_ms": 0
+                }
+              ]
+            }
+          ]
+        },
+        "buyer_guide": "https://agents.matrixdigitalltd.com/checkout-monitor-guide.txt",
+        "delivery": "asynchronous_finalized_recovery",
+        "pending_policy": "Retain the original authorization and request. Never pay again to recover an uncertain result.",
+        "recovery_endpoint": "https://agents.matrixdigitalltd.com/v1/direct/checkout_monitor/recover",
+        "buyer_manifest": "https://agents.matrixdigitalltd.com/v1/agent/checkout-native-purchase.json"
+      },
+      {
+        "id": "solana",
+        "product": "checkout_monitor",
+        "name": "Checkout Monitor",
+        "endpoint": "https://agents.matrixdigitalltd.com/v1/direct/solana/checkout_monitor",
+        "method": "POST",
+        "content_type": "application/json",
+        "network": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+        "scheme": "exact",
+        "asset": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "amount_atomic": "600000",
+        "price_usdc": "0.60",
+        "protocol": "x402_v2",
+        "wallet_enrolment_required": false,
+        "matrix_request_proof_required": false,
+        "automatic_payment_authorized": false,
+        "availability_requires_current_payment_challenge": true,
+        "payment_required_header": "PAYMENT-REQUIRED",
+        "payment_signature_header": "PAYMENT-SIGNATURE",
+        "example_request": {
+          "journeys": [
+            {
+              "events": [
+                {
+                  "stage": "cart",
+                  "status": "ok",
+                  "time_ms": 0
+                }
+              ]
+            }
+          ]
+        },
+        "buyer_guide": "https://agents.matrixdigitalltd.com/openapi.json",
+        "delivery": "result_or_pending",
+        "pending_policy": "Retain the original authorization and request. Never pay again to recover an uncertain result."
+      }
+    ],
+    "provider": "Matrix Digital Ltd",
+    "automatic_payment_authorized": false,
+    "instructions": [
+      "POST the exact input without a payment signature. Require HTTP 402 and PAYMENT-REQUIRED.",
+      "Verify the resource, network, asset, amount, merchant and timeout against buyer policy. Stop on mismatch.",
+      "Get wallet approval, save the original request and recovery details, then send the identical request with PAYMENT-SIGNATURE once.",
+      "If execution or settlement is uncertain, follow the recovery contract and do not generate a new payment."
+    ]
+  },
+  "native_discovery": "https://agents.matrixdigitalltd.com/openapi.json",
+  "purchase_guide": "https://agents.matrixdigitalltd.com/buy",
+  "universal_intelligence": {
+    "discovery": "https://agents.matrixdigitalltd.com/v1/universal/discovery",
+    "commercial_flow": "wallet_enrolled_verified_objective_quotation",
+    "public_execution": false,
+    "preview_payable": false
   }
 }
