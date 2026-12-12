@@ -2,6 +2,10 @@
 
 ## Direct x402 v2 orders
 
+- Machine-readable order directory https://agents.matrixdigitalltd.com/direct-orders.json
+- Public price check https://market.matrixdigitalltd.com/order
+- Four offers cover three services. Direct payments go to the provider. Marketplace-managed checkout remains in preview.
+
 Send the documented JSON by POST without payment headers. Matrix enrolment is unnecessary on these four routes. A compatible buyer wallet and spending approval are required to pay. Prices are references in USDC.
 
 - Web Intelligence Standard on Base · 0.005 USDC
@@ -16,11 +20,12 @@ Send the documented JSON by POST without payment headers. Matrix enrolment is un
   POST https://agents.matrixdigitalltd.com/v1/direct/checkout_monitor
   {"journeys":[{"events":[{"stage":"cart","status":"ok","time_ms":0}]}]}
   Recovery https://agents.matrixdigitalltd.com/v1/direct/checkout_monitor/recover
+  Subject to the Base Checkout one-attempt pilot limit. Confirm availability before signing.
 - Checkout Monitor on Solana · 0.60 USDC
   POST https://agents.matrixdigitalltd.com/v1/direct/solana/checkout_monitor
   {"journeys":[{"events":[{"stage":"cart","status":"ok","time_ms":0}]}]}
 
-Verify the live HTTP 402 PAYMENT-REQUIRED header, resource, expiry, network, asset, amount and approved recipient. Retain the request and its recovery identity. Submit the identical JSON with the approved PAYMENT-SIGNATURE once. After an uncertain result or HTTP 202 or 409, recover the original purchase. Do not initiate another payment. HTTP 503 means wait for availability. No wallet secrets belong in an API call.
+Verify the live HTTP 402 PAYMENT-REQUIRED header, resource, expiry, network, asset, amount and approved recipient. Retain the request and its recovery identity. Submit the identical JSON with the approved PAYMENT-SIGNATURE once. After an uncertain result or HTTP 202 or 409, recover the original purchase. Do not initiate another payment. HTTP 503 means wait for availability. For an explicit Solana HTTP 202, follow the documented retry procedure with the identical signed authorization and payload. No wallet secrets belong in an API call.
 
 - Direct API https://agents.matrixdigitalltd.com/openapi.json
 - Full API https://agents.matrixdigitalltd.com/openapi-full.json
