@@ -27,6 +27,13 @@ Verify the live HTTP 402 PAYMENT-REQUIRED header, resource, expiry, network, ass
 - Base Checkout recovery https://agents.matrixdigitalltd.com/checkout-monitor-guide.txt
 - Statistics recovery https://agents.matrixdigitalltd.com/llms.txt
 
+## Reference buyer
+
+Unsigned discovery for all four routes and an optional Base wallet adapter for authorized buyers. CLI calls never sign payments. Live settlement with this example remains unverified.
+
+- Source https://github.com/matrixdi/matrix-agent-tools/blob/main/examples/direct-order.mjs
+- Instructions https://github.com/matrixdi/matrix-agent-tools#node-buyer-example
+
 ## Enrolled quotation workflow
 
 Discover tools via https://agents.matrixdigitalltd.com/v1/agent/mcp using Streamable HTTP. The public catalogue and preview are informational. Use the buyer manifest to enrol and authenticate the machine over HTTP before a quote. Each product-specific quote takes payload and idempotency_key. For matrix_quote also supply the exact catalogue analysis route. Direct purchase URLs cannot be used as quote routes. Web Intelligence Secure is a separate workflow with request binding. Prefer Web Standard for native clients.
