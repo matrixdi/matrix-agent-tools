@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFile,readdir,mkdtemp,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {discover,purchase,recover,enrolledQuote,enrolledTerms,enrolledStatus} from './direct-order.mjs';
+import {discover,purchase,recover,enrolledQuote,enrolledTerms,enrolledStatus,prepareEnrolledOrder} from './direct-order.mjs';
 
 const directoryData=JSON.parse(await readFile(new URL('../agent-discovery.json',import.meta.url),'utf8'));
 const offers=directoryData.native_direct_purchase.products;
@@ -109,17 +109,18 @@ test('enrolled HTTP and named MCP quotes agree and refuse zero capacity',async t
  const product='tradoviq_market_statistics',route='/v1/tools/'+product+'/analyze';
  const o={product,bearer:'mat_agent_live_SIMULATED',idempotencyKey:'offline-quote-only',payload:offers.find(x=>x.id==='stats').example_request};
  const args={payload:o.payload,idempotency_key:o.idempotencyKey};
+ const fixture=quoteFixture(product).quote;
  let capacity=1,requests=0;
  t.mock.method(globalThis,'fetch',async (url,opts)=>{
   if(url.endsWith('/catalog'))return json({products:[{id:product,route_availability:{[route]:'wallet_enrolled_mainnet'}}],route_financial_capacity:{[route]:capacity},mainnet_payments_enabled:true});
   assert.equal(opts.headers.Authorization,'Bearer '+o.bearer);assert.ok(!opts.body.includes(o.bearer));
   const q=JSON.parse(opts.body);requests++;
-  if(url.endsWith('/quotes')){assert.deepEqual(q,{route,...args});return json({quote_id:'synthetic'})}
+  if(url.endsWith('/quotes')){assert.deepEqual(q,{route,...args});return json(fixture)}
   assert.ok(url.endsWith('/mcp'));
   if(q.method==='initialize')return json({jsonrpc:'2.0',id:q.id,result:{protocolVersion:'2025-11-25'}});
   if(q.method==='notifications/initialized')return new Response(null,{status:202});
   assert.equal(q.method,'tools/call');assert.deepEqual(q.params,{name:'matrix_'+product+'_quote',arguments:args});
-  return json({jsonrpc:'2.0',id:q.id,result:{structuredContent:{quote_id:'synthetic'}}});
+  return json({jsonrpc:'2.0',id:q.id,result:{structuredContent:fixture}});
  });
  assert.deepEqual(await enrolledQuote(o),await enrolledQuote({...o,transport:'http'}));
  capacity=0;await assert.rejects(()=>enrolledQuote(o),/held/);assert.equal(requests,4);
@@ -160,7 +161,7 @@ test('HTTP and MCP quotes for all eight products lead to one unpaid terms reques
  });
  for(const product of Object.keys(minorPrices))for(const transport of ['http','mcp']){
   f=quoteFixture(product);
-  const quote=await enrolledQuote({product,transport,bearer:account,idempotencyKey:'synthetic-'+transport+'-'+product,payload:{fixture:true}});
+  const quote=await enrolledQuote({product,transport,bearer:account,idempotencyKey:'synthetic-'+transport+'-'+product,payload:product==='tradoviq_market_statistics'?offers.find(x=>x.id==='stats').example_request:{fixture:true}});
   const answer=await enrolledTerms({...f.inputs,quote});
   assert.equal(answer.paymentAuthorized,false);assert.equal(answer.outcome,'review_required');
   assert.deepEqual(answer.challenge,f.required);
@@ -208,4 +209,147 @@ test('a pending or previous charge routes to authenticated status, even after ex
  assert.equal((await enrolledStatus(expired)).state,'payment_reconciliation_pending');
  await assert.rejects(()=>enrolledStatus({...expired,quote:{...quote,status_url:'https://example.com/'}}));
  assert.equal(submissions,8);assert.equal(reads,1);
+});
+
+function fakeQuotationGateway(t,transport='http'){
+ const f=quoteFixture(),{quote,inputs}=f,route='/v1/tools/'+quote.product+'/analyze';
+ const settings={product:quote.product,transport,bearer:account,idempotencyKey:'3caf6c62-0339-4d30-ba97-04edb3889573',payload:{price_ticks:[100,110,99],data_rights_attested:true}};
+ const catalog={products:[{id:quote.product,route_availability:{[route]:'wallet_enrolled_mainnet'}}],route_financial_capacity:{[route]:1},mainnet_payments_enabled:true};
+ const h={f,inputs,settings,catalog,calls:[],response:()=>json(quote)};
+ t.mock.method(globalThis,'fetch',async(url,opt)=>{
+  assert.equal(new Headers(opt.headers).has('payment-signature'),false);
+  assert.equal(opt.redirect,'error');
+  h.calls.push(new URL(url).pathname);
+  if(url.endsWith('/agent/catalog')){assert.equal(new Headers(opt.headers).has('authorization'),false);return json(catalog)}
+  assert.equal(opt.headers.Authorization,'Bearer '+account);
+  assert.ok(!opt.body?.includes(account));
+  if(url===quote.payment_url){assert.equal(opt.body,'{}');return f.reply()}
+  if(url===quote.status_url){assert.equal(opt.method,'GET');return json({quote_id:quote.quote_id,state:'expired'})}
+  const request=JSON.parse(opt.body);
+  if(url.endsWith('/agent/quotes')){assert.equal(request.route,route);return h.response(request)}
+  assert.ok(url.endsWith('/agent/mcp'));
+  if(request.method==='initialize')return json({id:request.id,jsonrpc:'2.0',result:{protocolVersion:'2025-11-25'}});
+  if(request.method==='notifications/initialized')return new Response(null,{status:202});
+  assert.equal(request.params.name,'matrix_'+quote.product+'_quote');
+  return h.response(request);
+ });
+ return h;
+}
+
+test('a 200 alone cannot establish an enrolled quotation',async t=>{
+ const h=fakeQuotationGateway(t),quote=h.f.quote;
+ for(const variant of [{quote_id:'synthetic'},{...quote,payment_url:'https://example.com/other'},{...quote,product:'checkout_monitor'},{...quote,currency:'USDC'},{...quote,amount_minor:0},{...quote,expires_ts:0},{...quote,ok:false}]){
+  h.response=()=>json(variant);
+  await assert.rejects(()=>enrolledQuote(h.settings));
+ }
+ assert.equal(h.calls.filter(x=>x.endsWith('/quotes')).length,7);
+ assert.ok(!h.calls.some(path=>path.includes('/jobs/')));
+});
+
+test('HTTP rejections preserve safe guidance, never retry or echo server text',async t=>{
+ const h=fakeQuotationGateway(t);
+ const cases=[
+  [409,'QUOTE_EXPIRED_CREATE_NEW_IDEMPOTENCY_KEY','check_original'],
+  [409,'QUOTE_RESOURCE_MODE_CONFLICT','check_original'],
+  [409,'PILOT_PENDING_QUOTE_LIMIT','check_original'],
+  [409,'PUBLIC_MAINNET_ADMISSION_UNAVAILABLE','check_capacity'],
+  [401,'REDACTED','check_credentials'],[429,'RATE_LIMIT','backoff'],[400,'INVALID_QUOTE_REQUEST','check_input'],
+  [503,'PRIVATE_UNRECOGNIZED_VALUE','backoff']
+ ];
+ for(const [status,code,action] of cases){
+  h.response=()=>json({error:code,detail:account},status);
+  await assert.rejects(()=>enrolledQuote(h.settings),err=>err.action===action&&err.httpStatus===status&&!err.message.includes(account)&&!JSON.stringify(err).includes('PRIVATE_UNRECOGNIZED_VALUE'));
+ }
+ assert.equal(h.calls.filter(x=>x.endsWith('/quotes')).length,cases.length);
+});
+
+test('distinguish a rejected MCP tool call from an invalid JSON reply', async t=>{
+ const h=fakeQuotationGateway(t,'mcp');
+ for(const failure of [
+  {error:{code:-32000,message:'PUBLIC_MAINNET_ADMISSION_UNAVAILABLE'}},
+  {result:{isError:true,content:[{type:'text',text:JSON.stringify({reason:'PUBLIC_MAINNET_ADMISSION_UNAVAILABLE'})}]}}
+ ]){
+  h.response=({id})=>json({id,jsonrpc:'2.0',...failure});
+  await assert.rejects(()=>enrolledQuote(h.settings),err=>err.code==='PUBLIC_MAINNET_ADMISSION_UNAVAILABLE'&&err.action==='check_capacity');
+ }
+ h.response=({id})=>json({id,jsonrpc:'2.0',result:{content:[{type:'text',text:'invalid body '+account}]}});
+ await assert.rejects(()=>enrolledQuote(h.settings),err=>err.action==='check_original'&&!err.message.includes(account));
+ assert.equal(h.calls.filter(x=>x.endsWith('/mcp')).length,9);
+});
+
+test('the gateway key rule and statistics inputs are checked before any request',async t=>{
+ const h=fakeQuotationGateway(t);
+ for(const idempotencyKey of ['short','a'.repeat(129),'<persistent-job-key>','a space here','not/allowed',' order-analysis-001','abc:1234\n']){
+  await assert.rejects(()=>enrolledQuote({...h.settings,idempotencyKey}),e=>e.code==='INVALID_IDEMPOTENCY_KEY'&&e.action==='check_input');
+ }
+ for(const payload of [{html:'wrong example'},{price_ticks:[10,11,12]},{price_ticks:[10,11,12],data_rights_attested:false}]){
+  await assert.rejects(()=>enrolledQuote({...h.settings,payload}),e=>e.code==='INVALID_PAYLOAD'&&e.action==='check_input');
+ }
+ await assert.rejects(()=>enrolledQuote({...h.settings,bearer:undefined}),e=>e.action==='check_credentials');
+ assert.deepEqual(h.calls,[]);
+ for(const idempotencyKey of ['a0_B.:-1','f'.repeat(128)])assert.deepEqual(await enrolledQuote({...h.settings,idempotencyKey}),h.f.quote);
+});
+
+test('MCP reads the matching response after a notification and preserves the key',async t=>{
+ const h=fakeQuotationGateway(t,'mcp');
+ h.response=({id,params})=>{
+  assert.equal(params.arguments.idempotency_key,h.settings.idempotencyKey);
+  const data={jsonrpc:'2.0',id,result:{structuredContent:h.f.quote}};
+  return new Response('data: {"jsonrpc":"2.0","method":"notifications/progress"}\r\n\r\ndata: '+JSON.stringify(data)+'\r\n\r\n',{headers:{'Content-Type':'text/event-stream'}});
+ };
+ assert.deepEqual(await enrolledQuote(h.settings),h.f.quote);
+ h.response=({id})=>json({jsonrpc:'2.0',id,result:{isError:false,structuredContent:{quote_id:'bad'}}});
+ await assert.rejects(()=>enrolledQuote(h.settings),e=>e.code==='INVALID_QUOTE_RESPONSE');
+});
+
+test('one saved quote reaches unsigned terms and resumes by status after expiry',async t=>{
+ const directory=await mkdtemp(join(tmpdir(),'matrix-quote-'));
+ t.after(()=>rm(directory,{recursive:true,force:true}));
+ const h=fakeQuotationGateway(t);
+ const o={...h.settings,directory,paymentAttempted:false,expectedAmountAtomic:h.inputs.expectedAmountAtomic,expectedRecipient:h.inputs.expectedRecipient};
+ await assert.rejects(()=>prepareEnrolledOrder({...o,paymentAttempted:undefined}),/unknown/);
+ await assert.rejects(()=>prepareEnrolledOrder({...o,expectedRecipient:null}),/recipient/);
+ assert.deepEqual(h.calls,[]);
+ const original=h.f.reply;
+ h.f.reply=async()=>{
+  const files=await readdir(join(directory,'quotes'));
+  const text=await readFile(join(directory,'quotes',files.find(x=>x.endsWith('.json'))),'utf8');
+  assert.equal(JSON.parse(text).quote.quote_id,h.f.quote.quote_id);
+  assert.ok(!text.includes(account)&&!text.includes('price_ticks')&&!text.includes(o.idempotencyKey));
+  return original();
+ };
+ const first=await prepareEnrolledOrder(o);
+ assert.equal(first.outcome,'review_required');assert.equal(first.paymentAuthorized,false);
+ await assert.rejects(()=>prepareEnrolledOrder({...o,payload:{...o.payload,price_ticks:[40,30,20]}}),/already bound/);
+ await assert.rejects(()=>prepareEnrolledOrder({...o,bearer:account+'2'}),/already bound/);
+ assert.equal((await prepareEnrolledOrder({...o,paymentAttempted:true})).outcome,'check_status');
+ t.mock.method(Date,'now',()=>h.f.quote.expires_ts*1000);
+ const after=await prepareEnrolledOrder(o);
+ assert.equal(after.status.state,'expired');assert.equal(after.paymentAuthorized,false);
+ assert.deepEqual(h.calls.map(x=>x.split('/').pop()),['catalog','quotes','payment','status','status']);
+});
+
+test('a quote rejection never starts status, payment, or another order',async t=>{
+ const directory=await mkdtemp(join(tmpdir(),'matrix-quote-'));
+ t.after(()=>rm(directory,{recursive:true,force:true}));
+ const h=fakeQuotationGateway(t);
+ h.response=()=>json({error:'IDEMPOTENCY_CONFLICT'},409);
+ const options={...h.settings,directory,paymentAttempted:false,expectedAmountAtomic:h.inputs.expectedAmountAtomic,expectedRecipient:h.inputs.expectedRecipient};
+ await assert.rejects(()=>prepareEnrolledOrder(options),e=>e.code==='IDEMPOTENCY_CONFLICT');
+ assert.deepEqual(h.calls.map(x=>x.split('/').pop()),['catalog','quotes']);
+});
+
+test('a wrong price or lost terms response reuses the saved original quote',async t=>{
+ const directory=await mkdtemp(join(tmpdir(),'matrix-quote-'));
+ t.after(()=>rm(directory,{recursive:true,force:true}));
+ const h=fakeQuotationGateway(t,'mcp');
+ h.response=({id})=>json({jsonrpc:'2.0',id,result:{structuredContent:h.f.quote}});
+ const o={...h.settings,directory,paymentAttempted:false,expectedAmountAtomic:h.inputs.expectedAmountAtomic,expectedRecipient:h.inputs.expectedRecipient};
+ await assert.rejects(()=>prepareEnrolledOrder({...o,expectedAmountAtomic:'1'}),/amount/);
+ assert.equal(h.calls.filter(path=>path.endsWith('/payment')).length,0);
+ h.f.reply=()=>{throw Error('connection lost')};
+ await assert.rejects(()=>prepareEnrolledOrder(o),/original job/);
+ const status=await prepareEnrolledOrder({...o,paymentAttempted:undefined});
+ assert.equal(status.outcome,'check_status');assert.equal(status.paymentAuthorized,false);
+ assert.deepEqual(h.calls.map(x=>x.split('/').pop()),['catalog','mcp','mcp','mcp','payment','status']);
 });

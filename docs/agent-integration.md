@@ -54,19 +54,74 @@ For Ad Tracking Guard and MCP Security Audit use the recipient-aware v1.3.0 clie
 
 ### Same quote through either interface
 
-Choose one transport. Generate a new unique idempotency key for a new job and persist it for recovery. The sample below uses a placeholder. The named MCP tool takes exactly two argument fields.
+Choose one interface per order. The named MCP tool takes exactly `payload` and `idempotency_key`. The generic `matrix_quote` tool and `POST /v1/agent/quotes` also require `route`. These examples are for the offline analysis route. A native direct order and a network operation each have their own contract.
 
-```json
-{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"matrix_tradoviq_market_statistics_quote","arguments":{"payload":{"price_ticks":[100,110,99],"data_rights_attested":true},"idempotency_key":"<persistent-job-key>"}}}
+For a **new** order generate one key and persist it with the original input and machine identity before making any request. The gateway accepts 8–128 ASCII letters, digits, periods, underscores, colons and hyphens. A UUID is valid. On recovery, use the saved key and identical payload. A different key creates a different job.
+
+This Node example builds the two equivalent request shapes in memory. Only send the one you selected. Substitute your own authorized observations for the synthetic prices below. Never set a data rights attestation on someone else's behalf.
+
+```js
+import { randomUUID } from 'node:crypto';
+
+export function newStatisticsJob() {
+  return {
+    idempotencyKey: randomUUID(),
+    paymentAttempted: false,
+    payload: { price_ticks: [100, 110, 99], data_rights_attested: true }
+  };
+}
+
+export function statisticsRequests(savedJob) {
+  const args = { payload: savedJob.payload, idempotency_key: savedJob.idempotencyKey };
+  return {
+    namedMcp: {
+      jsonrpc: '2.0', id: 2, method: 'tools/call',
+      params: { name: 'matrix_tradoviq_market_statistics_quote', arguments: args }
+    },
+    httpOrGenericArgs: { route: '/v1/tools/tradoviq_market_statistics/analyze', ...args }
+  };
+}
 ```
 
-For the generic matrix_quote tool or POST /v1/agent/quotes use this object. Include the analysis route, distinct from the native purchase URL.
+If you have no enrolled machine and want an unsigned price for a new request, use [direct orders](https://agents.matrixdigitalltd.com/order). Statistics and Checkout Monitor can each return a native HTTP 402 offer without an enrolled quote. Never switch workflows to recover an existing or uncertain payment.
 
-```json
-{"route":"/v1/tools/tradoviq_market_statistics/analyze","payload":{"price_ticks":[100,110,99],"data_rights_attested":true},"idempotency_key":"<persistent-job-key>"}
+### Review a new unpaid order in one call
+
+Use the [Node buyer](../examples/direct-order.mjs) with an already enrolled machine. Pass a durable job from your own store. Keep the same private journal directory across restarts. The helper saves the validated quote before requesting the unsigned payment challenge. It never signs or submits a payment.
+
+```js
+import { prepareEnrolledOrder } from './examples/direct-order.mjs';
+
+export async function reviewStatistics(savedJob, machineCredential, policy) {
+  return prepareEnrolledOrder({
+    product: 'tradoviq_market_statistics',
+    transport: 'mcp',
+    payload: savedJob.payload,
+    idempotencyKey: savedJob.idempotencyKey,
+    bearer: machineCredential,
+    paymentAttempted: savedJob.paymentAttempted,
+    expectedAmountAtomic: policy.amountAtomic,
+    expectedRecipient: policy.recipient,
+    directory: policy.privateJournalDirectory
+  });
+}
 ```
 
-Use the quote's payment URL only after checking ownership, expiry, product, payload, approved merchant, network, currency and amount. A quote is unpaid. Send the status tool a quote_id only after a successful quote. If PUBLIC_MAINNET_ADMISSION_UNAVAILABLE is returned, first validate the route against the catalogue and confirm current capacity. For HTTP 401 check the enrolled machine credential. For HTTP 400 compare input with the product schema and idempotency requirements. Avoid retry loops.
+Record `paymentAttempted: false` only when you know the job has never been submitted for payment. Mark any possible submission in your own durable store before sending it. With an expired saved quote or a possible prior payment, the helper checks status only. Without a saved quote, an unknown payment history stops the operation. A prepared quote carries no authority to spend. Use the same store, credential and job key for recovery. If a previous process stopped while holding its lock, reconcile the job first.
+
+### Handle a rejected quote
+
+The example returns a `QuotationError` for a rejected or malformed quote response. Read `code`, `httpStatus` and `action`. Local checks can reject before HTTP, and MCP can report tool errors inside HTTP 200. A failed attempt supplies no usable quote ID.
+
+| Action | Next step |
+|---|---|
+| `check_input` | Check the exact payload, product and key syntax. Statistics uses price ticks and a rights attestation. HTML belongs to other products. |
+| `check_credentials` | Confirm enrolment and product scope. Put the original Bearer credential in the HTTP header only. |
+| `check_capacity` | Check the exact route's current capacity in the catalogue. Respect holds. |
+| `backoff` | Respect rate limits. Keep the same key and input. |
+| `check_original` | Inspect your stored record. Use status only with a real quote ID owned by that machine. If a reply was lost, reconcile before considering another job. |
+
+Never infer a charge or a decline from an expired quotation. A quote can expire without a buyer ever requesting payment terms.
 
 ### After an enrolled quote
 

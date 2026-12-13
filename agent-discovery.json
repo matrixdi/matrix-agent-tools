@@ -436,8 +436,11 @@
     "enrolled_operations": [
       "enrolledQuote",
       "enrolledTerms",
-      "enrolledStatus"
+      "enrolledStatus",
+      "prepareEnrolledOrder"
     ],
+    "enrolled_quote_key_pattern": "^[A-Za-z0-9_.:-]{8,128}$",
+    "enrolled_quote_guide": "https://github.com/matrixdi/matrix-agent-tools/blob/main/docs/agent-integration.md#same-quote-through-either-interface",
     "enrolled_signing": false
   }
 }

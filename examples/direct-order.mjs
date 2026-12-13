@@ -192,54 +192,130 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
 // one transport. The bearer is an HTTP header, never a JSON tool argument.
 const products=new Set(['checkout_monitor','commerce_guard','ad_tracking_guard','tender_intelligence','mcp_security_audit','tradoviq_market_statistics','tradoviq_portfolio_risk','tradoviq_backtesting']);
 function machineHeaders(bearer){
- check(typeof bearer==='string'&&/^mat_agent_live_[A-Za-z0-9_-]+$/.test(bearer),'Provide the enrolled machine credential');
+ if(typeof bearer!=='string'||!/^mat_agent_live_[A-Za-z0-9_-]+$/.test(bearer))throw quoteFailure(null,'MACHINE_AUTHENTICATION_REQUIRED');
  return {Authorization:'Bearer '+bearer,Accept:'application/json'};
 }
-export async function enrolledQuote({product,payload,idempotencyKey,bearer,transport='mcp'}){
+// Return only known codes. A server or proxy may include private request data
+// in its response, so do not propagate the raw message or body to the caller.
+const quoteActions={
+ check_credentials:'Use the enrolled machine that owns the job. Check its bearer and product access.',
+ check_input:'Check the product route, payload and idempotency key against the current contract.',
+ check_capacity:'Quotation held. Refresh the catalogue and check capacity for this route.',
+ check_original:'Check the original job and key before making any further request.',
+ backoff:'Respect provider backoff. Retain the original request and idempotency key.'
+};
+const reasons=new Map([
+ ['check_credentials',['UNAUTHORIZED','MACHINE_AUTHENTICATION_REQUIRED','INVALID_MACHINE_CREDENTIAL','INVALID_AUTHORIZATION_HEADER','MACHINE_ACCESS_DENIED','MACHINE_PRODUCT_SCOPE_DENIED','PILOT_WALLET_REQUIRED']],
+ ['check_input',['INVALID_QUOTE_REQUEST','INVALID_IDEMPOTENCY_KEY','INVALID_PAYLOAD','PRODUCT_NOT_RELEASED_TO_PILOT','INVALID_STANDARD_PAYMENT_MODE','INVALID_TOOL_ARGUMENTS','INVALID_PORTFOLIO_PAYLOAD','INVALID_BACKTEST_REQUEST','PAYLOAD_TOO_LARGE','QUOTE_INPUT_REJECTED','PRODUCT_ROUTE_NOT_RELEASED']],
+ ['check_capacity',['PUBLIC_MAINNET_ADMISSION_UNAVAILABLE','PUBLIC_ADMISSION_READY_NOT_TRUE','RESERVE_OBSERVATION_STALE']],
+ ['check_original',['QUOTE_RESOURCE_MODE_CONFLICT','IMMUTABLE_PAYMENT_MODE_CONFLICT','PILOT_PENDING_QUOTE_LIMIT','IDEMPOTENCY_KEY_CONFLICT','IDEMPOTENCY_CONFLICT','QUOTE_EXPIRED_CREATE_NEW_IDEMPOTENCY_KEY','QUOTE_EXPIRED','QUOTE_NOT_FOUND']],
+ ['backoff',['RATE_LIMIT','RATE_LIMITED','TOO_MANY_REQUESTS']]
+].flatMap(([action,codes])=>codes.map(code=>[code,action])));
+function reasonOf(data,depth=0){
+ if(depth>4||data==null)return;
+ if(typeof data==='string'){
+  if(reasons.has(data.trim()))return data.trim();
+  if(data==='Invalid quote arguments')return 'INVALID_QUOTE_REQUEST';
+  if(data.length<=4096&&data.trim().startsWith('{')){
+   try{return reasonOf(JSON.parse(data),depth+1)}catch{}
+  }
+  return;
+ }
+ if(typeof data!=='object')return;
+ for(const item of [data.reason,data.code,data.error,data.data,data.message,data.structuredContent,data.content?.[0]?.text]){
+  const code=reasonOf(item,depth+1);
+  if(code)return code;
+ }
+}
+function quoteFailure(httpStatus,body,fallback='QUOTE_REJECTED'){
+ const known=reasonOf(body);
+ const action=httpStatus===401||httpStatus===403?'check_credentials'
+  :httpStatus===429?'backoff'
+  :reasons.get(known)??([400,422].includes(httpStatus)?'check_input'
+    :[502,503,504].includes(httpStatus)?'backoff':'check_original');
+ const code=known??fallback;
+ const hint=code==='INVALID_IDEMPOTENCY_KEY'?'Use 8–128 ASCII letters, digits, underscores, periods, colons or dashes.':quoteActions[action];
+ return Object.assign(new Error(code+'. '+hint),{name:'QuotationError',code,action,httpStatus});
+}
+function usableQuote(q,product){
+ if(q?.error||q?.ok===false||q?.success===false||q?.isError)throw quoteFailure(200,q);
+ try{quoteIdentity(q,product)}catch{throw quoteFailure(200,null,'INVALID_QUOTE_RESPONSE')}
+ if(q.currency!=='USD'||!Number.isSafeInteger(q.amount_minor)||q.amount_minor<=0||!Number.isSafeInteger(q.expires_ts))
+  throw quoteFailure(200,null,'INVALID_QUOTE_RESPONSE');
+ if(q.expires_ts<=unix())throw quoteFailure(200,'QUOTE_EXPIRED');
+ return q;
+}
+function quoteInput({product,payload,idempotencyKey,bearer,transport}){
  check(products.has(product)&&['mcp','http'].includes(transport),'Unsupported product or transport');
  check(payload&&Object.getPrototypeOf(payload)===Object.prototype&&Object.keys(payload).length,'Quotation needs a product payload');
- check(typeof idempotencyKey==='string'&&idempotencyKey.trim().length>0,'Persist a unique key before requesting a quote');
+ if(typeof idempotencyKey!=='string'||!/^[A-Za-z0-9_.:-]{8,128}$/.test(idempotencyKey))
+  throw quoteFailure(null,'INVALID_IDEMPOTENCY_KEY');
+ if(product==='tradoviq_market_statistics'){
+  if(payload.data_rights_attested!==true||!Array.isArray(payload.price_ticks)||payload.price_ticks.length<3||!payload.price_ticks.every(x=>Number.isSafeInteger(x)&&x>0))
+   throw quoteFailure(null,'INVALID_PAYLOAD');
+ }
  const machine=machineHeaders(bearer);
- const route='/v1/tools/'+product+'/analyze';
- const catalog=await fetch(HOST+'/v1/agent/catalog',{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(12000)});
- check(catalog.status===200,'Catalogue unavailable');
- const c=await catalog.json();
- const p=c.products?.find(v=>v.id===product);
- check(p?.route_availability?.[route]==='wallet_enrolled_mainnet'&&c.route_financial_capacity?.[route]>0&&c.mainnet_payments_enabled===true,'Quotation temporarily unavailable or route held');
- const args={payload,idempotency_key:idempotencyKey};
+ // Snapshot caller input before the first await.
+ const args={payload:JSON.parse(canonical(payload)),idempotency_key:idempotencyKey};
+ return {args,machine,route:'/v1/tools/'+product+'/analyze'};
+}
+export async function enrolledQuote({product,payload,idempotencyKey,bearer,transport='mcp'}){
+ const {args,machine,route}=quoteInput({product,payload,idempotencyKey,bearer,transport});
+ const common={credentials:'omit',redirect:'error',cache:'no-store'};
+ let catalog;
+ try{catalog=await readResponse(await fetch(HOST+'/v1/agent/catalog',{...common,signal:AbortSignal.timeout(12000)}))}
+ catch{throw quoteFailure(null,null,'CATALOGUE_UNAVAILABLE')}
+ const c=catalog.data;
+ if(catalog.status!==200||!Array.isArray(c?.products))throw quoteFailure(catalog.status,null,'CATALOGUE_UNAVAILABLE');
+ const p=c.products.find(v=>v?.id===product);
+ if(p?.route_availability?.[route]!=='wallet_enrolled_mainnet'||!(c.route_financial_capacity?.[route]>0)||c.mainnet_payments_enabled!==true)
+  throw quoteFailure(200,'PUBLIC_MAINNET_ADMISSION_UNAVAILABLE');
  const auth={...machine,'Content-Type':'application/json',Accept:'application/json, text/event-stream'};
- const send=async(path,body,headers)=>fetch(HOST+path,{method:'POST',headers,body:canonical(body),credentials:'omit',redirect:'error',signal:AbortSignal.timeout(20000)});
+ async function send(path,body,accept=[200]){
+  let r;
+  try{r=await fetch(HOST+path,{...common,method:'POST',headers:{...auth},body:canonical(body),signal:AbortSignal.timeout(20000)})}
+  catch{throw quoteFailure(null,null,'QUOTE_RESPONSE_UNKNOWN')}
+  if(!accept.includes(r.status)){
+   const parsed=await readResponse(r).catch(()=>null);
+   throw quoteFailure(r.status,parsed?.data);
+  }
+  return r;
+ }
  if(transport==='http'){
-  const r=await send('/v1/agent/quotes',{...args,route},auth);
-  check(r.status===200,'Quote request returned HTTP '+r.status+'. Keep the original idempotency key.');
-  const v=await r.json();check(v&&typeof v==='object'&&!v.error,'Quote rejected');return v;
+  const r=await send('/v1/agent/quotes',{...args,route});
+  const parsed=await readResponse(r).catch(()=>null);
+  return usableQuote(parsed?.data,product);
  }
  const path='/v1/agent/mcp';
  const exchange=async body=>{
-  const r=await send(path,{jsonrpc:'2.0',...body},auth);
-  check(r.status===200,'MCP returned HTTP '+r.status+'. Check machine enrolment and admission.');
+  const r=await send(path,{jsonrpc:'2.0',...body});
   const sid=r.headers.get('mcp-session-id');
   if(sid)auth['MCP-Session-Id']=sid;
-  const raw=await r.text();
-  const txt=raw.trim().startsWith('{')?raw:raw.split(/\r?\n/).find(s=>s.startsWith('data:'))?.slice(5);
-  const v=JSON.parse(txt);
-  check(v.jsonrpc==='2.0'&&v.id===body.id,'Incorrect MCP response ID');
-  if(v.error||v.result?.isError){
-   const msg=JSON.stringify(v.error??v.result);
-   if(msg.includes('PUBLIC_MAINNET_ADMISSION_UNAVAILABLE'))throw new Error('Route or capacity unavailable. Refresh catalogue and retain the original key.');
-   throw new Error('MCP rejected the call. Check enrolment, payload and idempotency key.');
-  }
-  check(v.result&&typeof v.result==='object','Missing MCP result');return v.result;
+  const raw=await r.text().catch(()=>'');
+  let v;
+  try{
+   const frames=raw.trim().startsWith('{')?[raw]:raw.split(/\r?\n\r?\n/)
+    .map(block=>block.split(/\r?\n/).filter(s=>s.startsWith('data:')).map(s=>s.slice(5).trimStart()).join('\n')).filter(Boolean);
+   for(const text of frames){
+    const candidate=JSON.parse(text);
+    if(candidate?.jsonrpc==='2.0'&&candidate.id===body.id){v=candidate;break}
+   }
+  }catch{}
+  if(!v)throw quoteFailure(200,null,'INVALID_MCP_RESPONSE');
+  if(v.error||v.result?.isError)throw quoteFailure(200,v.error??v.result);
+  if(!v.result||typeof v.result!=='object')throw quoteFailure(200,null,'INVALID_MCP_RESPONSE');
+  return v.result;
  };
- const res=await exchange({id:1,method:'initialize',params:{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'Matrix402Buyer',version:'1.0.0'}}});
+ const res=await exchange({id:1,method:'initialize',params:{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'Matrix402Buyer',version:'1.1.0'}}});
  check(['2025-03-26','2025-06-18','2025-11-25'].includes(res.protocolVersion),'Unsupported MCP version');
  auth['MCP-Protocol-Version']=res.protocolVersion;
- const ready=await send(path,{jsonrpc:'2.0',method:'notifications/initialized'},auth);
- check([200,202,204].includes(ready.status),'MCP initialization incomplete');
- const res2=await exchange({id:2,method:'tools/call',params:{name:'matrix_'+product+'_quote',arguments:args}});
- const reply=res2.structuredContent??JSON.parse(res2.content?.find(v=>v.type==='text')?.text);
- check(reply&&typeof reply==='object'&&!reply.error,'Quote rejected');
- return reply;
+ await send(path,{jsonrpc:'2.0',method:'notifications/initialized'},[200,202,204]);
+ const result=await exchange({id:2,method:'tools/call',params:{name:'matrix_'+product+'_quote',arguments:args}});
+ let reply=result.structuredContent;
+ if(reply==null){
+  try{reply=JSON.parse(result.content?.find(v=>v.type==='text')?.text)}catch{throw quoteFailure(200,null,'INVALID_MCP_RESPONSE')}
+ }
+ return usableQuote(reply,product);
 }
 
 // Quote follow-up is separate from direct purchase. Both functions below use
@@ -315,4 +391,45 @@ export async function enrolledTerms({quote,product,bearer,expectedAmountAtomic,e
  return {quoteId:id,httpStatus:402,outcome:'review_required',paymentAuthorized:false,
   client:special?'recipient_aware_v1.3.0':'merchant_quote_client',
   expires,challenge:required,envelope:d};
+}
+
+// Explicit opt-in for a buyer that wants the unpaid terms in the same run.
+// Never accepts a wallet, sends a signature, rotates keys or switches routes.
+export async function prepareEnrolledOrder({
+ product,payload,idempotencyKey,bearer,transport='mcp',
+ expectedAmountAtomic,expectedRecipient,paymentAttempted,directory
+}){
+ const {args,route}=quoteInput({product,payload,idempotencyKey,bearer,transport});
+ const root=resolve(directory??join(homedir(),'.matrix402-orders'),'quotes');
+ const file=await journal(root,hash(idempotencyKey)),lock=file+'.preparing';
+ const binding=hash(canonical([route,args,bearer]));
+ try{await mkdir(lock,{mode:0o700})}
+ catch{throw new Error('Quote preparation is busy or was interrupted. Reconcile this key first.')}
+ try{
+  let saved;
+  try{
+   const st=await lstat(file);
+   check(st.isFile()&&st.uid===process.getuid()&&!(st.mode&0o077)&&st.size<=8192,'Invalid private quote journal');
+   const data=await readFile(file,'utf8');
+   try{saved=JSON.parse(data)}catch{throw new Error('Unreadable journal. Reconcile the original key.')}
+   check(saved?.binding===binding,'Key already bound to another machine, service or input. Reconcile the original job.');
+   quoteIdentity(saved.quote,product);
+  }catch(e){if(e.code!=='ENOENT')throw e}
+  if(!saved){
+   check(paymentAttempted===false,'Payment history unknown. Check the original job before creating a quote.');
+   check(typeof expectedAmountAtomic==='string'&&/^[1-9][0-9]*$/.test(expectedAmountAtomic),'Provide an independently approved exact amount');
+   check(typeof expectedRecipient==='string'&&/^0x[0-9a-fA-F]{40}$/.test(expectedRecipient)&&!/^0x0{40}$/.test(expectedRecipient),'Provide an independently approved recipient address');
+   const result=await enrolledQuote({product,payload:args.payload,idempotencyKey,bearer,transport});
+   const {quote_id,amount_minor,currency,expires_ts,payment_url,status_url}=result;
+   saved={binding,quote:{quote_id,product,amount_minor,currency,expires_ts,payment_url,status_url}};
+   await reserve(file,saved);
+  }
+  const {quote}=saved,job={quote,product,bearer};
+  if(paymentAttempted!==false||!Number.isSafeInteger(quote.expires_ts)||quote.expires_ts<=unix()){
+   const status=await enrolledStatus(job);
+   return {quote,status,outcome:'check_status',paymentAuthorized:false};
+  }
+  const terms=await enrolledTerms({...job,expectedAmountAtomic,expectedRecipient});
+  return {quote,...terms};
+ }finally{await rmdir(lock)}
 }
