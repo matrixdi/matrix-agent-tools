@@ -191,6 +191,12 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
 // Separate, unpaid quotation for a previously enrolled machine. Supply exactly
 // one transport. The bearer is an HTTP header, never a JSON tool argument.
 const products=new Set(['checkout_monitor','commerce_guard','ad_tracking_guard','tender_intelligence','mcp_security_audit','tradoviq_market_statistics','tradoviq_portfolio_risk','tradoviq_backtesting']);
+// Offline only. This commitment is for enrolment, never for HTTP Authorization.
+export function machineCredentialSha256(bearer){
+ if(typeof bearer!=='string'||!bearer)throw quoteFailure(null,'MACHINE_AUTHENTICATION_REQUIRED');
+ if(!/^mat_agent_live_[A-Za-z0-9_-]{43}$/.test(bearer))throw quoteFailure(null,'INVALID_MACHINE_CREDENTIAL');
+ return hash(bearer);
+}
 function machineHeaders(bearer){
  if(typeof bearer!=='string'||!/^mat_agent_live_[A-Za-z0-9_-]+$/.test(bearer))throw quoteFailure(null,'MACHINE_AUTHENTICATION_REQUIRED');
  return {Authorization:'Bearer '+bearer,Accept:'application/json'};
@@ -198,7 +204,7 @@ function machineHeaders(bearer){
 // Return only known codes. A server or proxy may include private request data
 // in its response, so do not propagate the raw message or body to the caller.
 const quoteActions={
- check_credentials:'Use the enrolled machine that owns the job. Check its bearer and product access.',
+ check_credentials:'Use the original enrolled machine credential as HTTP Authorization: Bearer <credential>. The client adds Bearer. Check enrolment and product access via https://agents.matrixdigitalltd.com/v1/agent/catalog. For existing orders keep the original machine and job key.',
  check_input:'Check the product route, payload and idempotency key against the current contract.',
  check_capacity:'Quotation held. Refresh the catalogue and check capacity for this route.',
  check_original:'Check the original job and key before making any further request.',
@@ -234,7 +240,9 @@ function quoteFailure(httpStatus,body,fallback='QUOTE_REJECTED'){
   :reasons.get(known)??([400,422].includes(httpStatus)?'check_input'
     :[502,503,504].includes(httpStatus)?'backoff':'check_original');
  const code=known??fallback;
- const hint=code==='INVALID_IDEMPOTENCY_KEY'?'Use 8–128 ASCII letters, digits, underscores, periods, colons or dashes.':quoteActions[action];
+ const hint=(code==='INVALID_MACHINE_CREDENTIAL'||code==='MACHINE_AUTHENTICATION_REQUIRED')?
+  'Pass the original raw machine credential to the client (mat_agent_live_ followed by 43 base64url characters). The client adds Bearer. Do not pass a digest, wallet address or full header. See https://agents.matrixdigitalltd.com/openapi-full.json.':
+  code==='INVALID_IDEMPOTENCY_KEY'?'Use 8–128 ASCII letters, digits, underscores, periods, colons or dashes.':quoteActions[action];
  return Object.assign(new Error(code+'. '+hint),{name:'QuotationError',code,action,httpStatus});
 }
 function usableQuote(q,product){
@@ -261,15 +269,29 @@ function quoteInput({product,payload,idempotencyKey,bearer,transport}){
 }
 export async function enrolledQuote({product,payload,idempotencyKey,bearer,transport='mcp'}){
  const {args,machine,route}=quoteInput({product,payload,idempotencyKey,bearer,transport});
+ // Validate new quote submissions without changing status or recovery for older jobs.
+ machineCredentialSha256(bearer);
  const common={credentials:'omit',redirect:'error',cache:'no-store'};
- let catalog;
- try{catalog=await readResponse(await fetch(HOST+'/v1/agent/catalog',{...common,signal:AbortSignal.timeout(12000)}))}
- catch{throw quoteFailure(null,null,'CATALOGUE_UNAVAILABLE')}
- const c=catalog.data;
- if(catalog.status!==200||!Array.isArray(c?.products))throw quoteFailure(catalog.status,null,'CATALOGUE_UNAVAILABLE');
- const p=c.products.find(v=>v?.id===product);
- if(p?.route_availability?.[route]!=='wallet_enrolled_mainnet'||!(c.route_financial_capacity?.[route]>0)||c.mainnet_payments_enabled!==true)
+ // One fresh public GET during an explicit, temporary global hold. No POST retries.
+ // Reject absent or inconsistent gate data. Never downgrade to a different route.
+ for(let checkIndex=0;checkIndex<2;checkIndex++){
+  let catalog;
+  try{catalog=await readResponse(await fetch(HOST+'/v1/agent/catalog',{...common,signal:AbortSignal.timeout(12000)}))}
+  catch{throw quoteFailure(null,null,'CATALOGUE_UNAVAILABLE')}
+  const c=catalog.data;
+  if(catalog.status!==200||!Array.isArray(c?.products))throw quoteFailure(catalog.status,null,'CATALOGUE_UNAVAILABLE');
+  const p=c.products.find(v=>v?.id===product),state=p?.route_availability?.[route],cap=c.route_financial_capacity?.[route];
+  if(state==='wallet_enrolled_mainnet'&&Number.isSafeInteger(cap)&&cap>0&&c.mainnet_payments_enabled===true&&
+     (c.public_admission_configured===undefined||c.public_admission_configured===true)&&c.activation_state!=='temporarily_held'&&
+     (c.available_financial_capacity===undefined||(Number.isSafeInteger(c.available_financial_capacity)&&c.available_financial_capacity>0)))break;
+  if(checkIndex===0&&c.public_admission_configured===true&&c.activation_state==='temporarily_held'&&
+     state==='temporarily_held'&&c.mainnet_payments_enabled===false&&c.available_financial_capacity===0&&cap===0&&
+     !catalog.headers.has('retry-after')){
+   await new Promise(done=>setTimeout(done,10000));
+   continue;
+  }
   throw quoteFailure(200,'PUBLIC_MAINNET_ADMISSION_UNAVAILABLE');
+ }
  const auth={...machine,'Content-Type':'application/json',Accept:'application/json, text/event-stream'};
  async function send(path,body,accept=[200]){
   let r;
@@ -433,3 +455,4 @@ export async function prepareEnrolledOrder({
   return {quote,...terms};
  }finally{await rmdir(lock)}
 }
+

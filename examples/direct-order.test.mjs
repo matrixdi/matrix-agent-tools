@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFile,readdir,mkdtemp,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {discover,purchase,recover,enrolledQuote,enrolledTerms,enrolledStatus,prepareEnrolledOrder} from './direct-order.mjs';
+import {machineCredentialSha256,discover,purchase,recover,enrolledQuote,enrolledTerms,enrolledStatus,prepareEnrolledOrder} from './direct-order.mjs';
 
 const directoryData=JSON.parse(await readFile(new URL('../agent-discovery.json',import.meta.url),'utf8'));
 const offers=directoryData.native_direct_purchase.products;
@@ -107,7 +107,7 @@ test('ambiguous 200s and incorrect receipts remain unresolved',async t=>{
 
 test('enrolled HTTP and named MCP quotes agree and refuse zero capacity',async t=>{
  const product='tradoviq_market_statistics',route='/v1/tools/'+product+'/analyze';
- const o={product,bearer:'mat_agent_live_SIMULATED',idempotencyKey:'offline-quote-only',payload:offers.find(x=>x.id==='stats').example_request};
+ const o={product,bearer:'mat_agent_live_'+'A'.repeat(43),idempotencyKey:'offline-quote-only',payload:offers.find(x=>x.id==='stats').example_request};
  const args={payload:o.payload,idempotency_key:o.idempotencyKey};
  const fixture=quoteFixture(product).quote;
  let capacity=1,requests=0;
@@ -127,7 +127,7 @@ test('enrolled HTTP and named MCP quotes agree and refuse zero capacity',async t
 });
 
 const minorPrices={checkout_monitor:60,commerce_guard:250,ad_tracking_guard:800,tender_intelligence:399,mcp_security_audit:500,tradoviq_market_statistics:5,tradoviq_portfolio_risk:10,tradoviq_backtesting:20};
-const account='mat_agent_live_LOCAL_FIXTURE';
+const account='mat_agent_live_'+'B'.repeat(43);
 function quoteFixture(product='tradoviq_market_statistics'){
  const quote_id='1a'.repeat(16),base='https://agents.matrixdigitalltd.com/v1/agent/jobs/'+quote_id;
  const quote={product,quote_id,currency:'USD',amount_minor:minorPrices[product],expires_ts:Math.floor(Date.now()/1000)+900,payment_url:base+'/payment',status_url:base+'/status'};
@@ -352,4 +352,87 @@ test('a wrong price or lost terms response reuses the saved original quote',asyn
  const status=await prepareEnrolledOrder({...o,paymentAttempted:undefined});
  assert.equal(status.outcome,'check_status');assert.equal(status.paymentAuthorized,false);
  assert.deepEqual(h.calls.map(x=>x.split('/').pop()),['catalog','mcp','mcp','mcp','payment','status']);
+});
+
+
+test('malformed machine credentials stop locally with onboarding instructions',async t=>{
+ const h=fakeQuotationGateway(t);
+ for(const bearer of [null,'Bearer '+account,'mat_agent_live_SIMULATED',account.slice(0,-1),account+'B',account+'=',account+'\n']){
+  await assert.rejects(()=>enrolledQuote({...h.settings,bearer}),e=>e.action==='check_credentials'&&e.message.includes('openapi-full.json')&&!e.message.includes(account));
+ }
+ assert.equal(h.calls.length,0);
+});
+test('a valid-shaped credential denied by the server is never retried or disclosed',async t=>{
+ const h=fakeQuotationGateway(t);
+ h.response=()=>json({error:'MACHINE_ACCESS_DENIED',detail:account},401);
+ await assert.rejects(()=>enrolledQuote(h.settings),e=>e.code==='MACHINE_ACCESS_DENIED'&&!e.message.includes(account)&&e.action==='check_credentials');
+ assert.deepEqual(h.calls,['/v1/agent/catalog','/v1/agent/quotes']);
+});
+function heldTest(t){
+ const h=fakeQuotationGateway(t);
+ const saved=structuredClone(h.catalog);
+ const route='/v1/tools/'+h.settings.product+'/analyze';
+ Object.assign(h.catalog,{activation_state:'temporarily_held',public_admission_configured:true,available_financial_capacity:0,mainnet_payments_enabled:false});
+ h.catalog.products[0].route_availability[route]='temporarily_held';
+ h.catalog.route_financial_capacity[route]=0;
+ h.waits=0;
+ t.mock.method(globalThis,'setTimeout',(cb,ms)=>{
+  assert.equal(ms,10000);h.waits++;
+  if(h.recover)Object.assign(h.catalog,saved,{activation_state:'restricted_live',available_financial_capacity:8});
+  cb();
+ });
+ return h;
+}
+test('temporary hold recovers after one public recheck, creates only one simulated quote',async t=>{
+ const h=heldTest(t);h.recover=true;
+ assert.deepEqual(await enrolledQuote(h.settings),h.f.quote);
+ assert.equal(h.waits,1);
+ assert.deepEqual(h.calls,['/v1/agent/catalog','/v1/agent/catalog','/v1/agent/quotes']);
+});
+test('persistent hold never sends an authenticated request',async t=>{
+ const h=heldTest(t);await assert.rejects(()=>enrolledQuote(h.settings),e=>e.action==='check_capacity');
+ assert.equal(h.waits,1);assert.deepEqual(h.calls,['/v1/agent/catalog','/v1/agent/catalog']);
+});
+test('disabled admission and malformed capacity do not trigger retries',async t=>{
+ const h=heldTest(t);h.catalog.public_admission_configured=false;
+ await assert.rejects(()=>enrolledQuote(h.settings),e=>e.action==='check_capacity');
+ Object.assign(h.catalog,{activation_state:'restricted_live',available_financial_capacity:8,public_admission_configured:true,mainnet_payments_enabled:true});
+ h.catalog.products[0].route_availability['/v1/tools/tradoviq_market_statistics/analyze']='wallet_enrolled_mainnet';
+ h.catalog.route_financial_capacity['/v1/tools/tradoviq_market_statistics/analyze']='8';
+ await assert.rejects(()=>enrolledQuote(h.settings),e=>e.action==='check_capacity');
+ assert.equal(h.waits,0);assert.deepEqual(h.calls,['/v1/agent/catalog','/v1/agent/catalog']);
+});
+test('server retry instructions suppress the automatic catalogue recheck',async t=>{
+ const h=heldTest(t);
+ t.mock.method(globalThis,'fetch',async(url,opts)=>{
+  assert.ok(url.endsWith('/catalog'));assert.equal(opts.headers,undefined);
+  return new Response(JSON.stringify(h.catalog),{status:200,headers:{'Retry-After':'120'}});
+ });
+ await assert.rejects(()=>enrolledQuote(h.settings),e=>e.action==='check_capacity');assert.equal(h.waits,0);
+});
+
+test('offline commitment includes the prefix and never sends a request',t=>{
+ const net=t.mock.method(globalThis,'fetch',()=>assert.fail('unexpected request'));
+ const fixture='mat_agent_live_'+'A'.repeat(43);
+ assert.equal(machineCredentialSha256(fixture),'ee9afa57d1609ceab57127163c314bad27228dc2ad576885f534c2da660e9578');
+ for(const value of [undefined,'',fixture.slice(1),fixture+' ',fixture+'=',fixture+'\n','Bearer '+fixture,'a'.repeat(64)]){
+  assert.throws(()=>machineCredentialSha256(value),e=>e.action==='check_credentials'&&!e.message.includes(fixture));
+ }
+ assert.equal(net.mock.callCount(),0);
+});
+test('MCP and HTTP keep the bearer out of JSON and off catalogue requests',async t=>{
+ for(const transport of ['mcp','http']){
+  const h=fakeQuotationGateway(t,transport);
+  if(transport==='mcp')h.response=({id})=>json({jsonrpc:'2.0',id,result:{structuredContent:h.f.quote}});
+  const real=globalThis.fetch;
+  const spy=t.mock.method(globalThis,'fetch',async(url,opts)=>{
+   const a=new Headers(opts.headers).get('authorization');
+   assert.equal(a,url.endsWith('/catalog')?null:'Bearer '+account);
+   assert.ok(!String(opts.body).includes(account)&&!url.includes(account));
+   return real(url,opts);
+  });
+  await enrolledQuote(h.settings);
+  assert.equal(spy.mock.callCount(),transport==='mcp'?4:2);
+  spy.mock.restore();
+ }
 });

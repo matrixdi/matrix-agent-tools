@@ -48,7 +48,25 @@ For Base statistics and Checkout, HTTP 409 can mean a prior payment awaits final
 
 ## Request an enrolled quotation
 
-Read the [catalogue](https://agents.matrixdigitalltd.com/v1/agent/catalog) and [buyer manifest](https://agents.matrixdigitalltd.com/v1/agent/buyer-client.json). Follow the enrolment challenge and registration schemas in the full commercial API. Generate and store the machine credential locally. The challenge uses wallet and credential_sha256. Sign only the expected challenge. Register with challenge, challenge_mac and signature. Use the original machine bearer credential in the Authorization HTTP header, outside tool arguments.
+Read the [catalogue](https://agents.matrixdigitalltd.com/v1/agent/catalog), [buyer manifest](https://agents.matrixdigitalltd.com/v1/agent/buyer-client.json) and [full commercial API](https://agents.matrixdigitalltd.com/openapi-full.json).
+
+**Already enrolled?** Load the original credential for the registered wallet from your private store. Do not generate a replacement for a new session or retry. If you retained the original enrolment commitment, compare it locally using `machineCredentialSha256(credential)`. A matching digest does not establish active access or product scope.
+
+**First enrolment only.** Generate the credential once and save it securely before requesting a challenge. This Node example has no network calls and prints nothing.
+
+```js
+import { randomBytes } from 'node:crypto';
+import { machineCredentialSha256 } from './examples/direct-order.mjs';
+
+const credential = 'mat_agent_live_' + randomBytes(32).toString('base64url');
+const credential_sha256 = machineCredentialSha256(credential);
+```
+
+1. Send `wallet` and `credential_sha256` to `POST /v1/agent/enrol/challenge`. The digest covers the complete UTF-8 credential, including the prefix.
+2. Verify the expected challenge and sign its exact message with the intended wallet. Register with `challenge`, `challenge_mac` and `signature` at `POST /v1/agent/enrol/register`. Confirm success before requesting a quote.
+3. For the Node helper pass `bearer: credential`. It adds the scheme once. For a custom client send `Authorization: Bearer <raw credential>` as an HTTP header on each authenticated request, including MCP tool calls. Keep the credential out of URLs, tool arguments, prompts and logs. A wallet signature, digest or MCP session ID cannot replace it.
+
+The buyer checks the format before submitting a new quote. For an explicit temporary global hold with no Retry-After header it rechecks the public catalogue once after ten seconds. It never retries a quote POST automatically. If access is denied, verify the original machine and product permissions before trying again.
 
 For Ad Tracking Guard and MCP Security Audit use the recipient-aware v1.3.0 client listed below. For the other six use the compatible merchant-bound workflow in the manifest. Only use the optional v1.2.0 extension for offers that support that mode and recipient. Verify archive checksums and approved recipients.
 
